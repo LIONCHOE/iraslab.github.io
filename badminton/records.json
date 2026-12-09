@@ -1,4 +1,11 @@
 {
   "schemaVersion": 1,
-  "sessions": []
+  "sessions": [
+    {
+      "id": "meet-40d4b4c9-19c5-42a1-b5ef-247c4f50a2bc",
+      "title": "IRAS 배드민턴 정기 모임",
+      "date": "2026-11-30",
+      "file": "records/meet-40d4b4c9-19c5-42a1-b5ef-247c4f50a2bc.md"
+    }
+  ]
 }
