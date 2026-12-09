@@ -110,6 +110,7 @@
           <label>아이디 또는 이메일<input name="identifier" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
           <label>비밀번호<input name="password" type="password" required autocomplete="current-password"></label>
           <button class="primary" type="submit">로그인</button>
+          <p class="note">로그인 후 아래에 ‘경기 준비’ 또는 대진 화면이 보이지 않으면 새로고침해 주세요. 계속 보이지 않으면 연구실 관리자에게 Supabase 프로젝트가 일시 중지되었는지 확인해 달라고 요청해 주세요.</p>
         </form>
         <div id="host-session" hidden>
           <div class="host-account"><span id="host-email"></span><button type="button" id="host-logout">로그아웃</button></div>
@@ -139,7 +140,7 @@
       $('#host-prepare').hidden=!hostUser||!!ready;
       if(accountId && !hostUser){
         $('#host-phase').textContent=profileState==='pending'?'권한 확인 중':'개설 권한을 확인하세요';
-        $('#host-next').textContent=profileState==='pending'?'':profileState==='denied'?'등록된 개설자 계정으로 로그인해 주세요.':'페이지를 새로고침하여 다시 시도해 주세요.';
+        $('#host-next').textContent=profileState==='pending'?'':profileState==='denied'?'등록된 개설자 계정으로 로그인해 주세요.':'새로고침 후에도 경기 준비 화면이 보이지 않으면 연구실 관리자에게 Supabase 프로젝트 상태 확인을 요청해 주세요.';
         return;
       }
       if(stale && hostUser){

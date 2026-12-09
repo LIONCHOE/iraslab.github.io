@@ -379,7 +379,7 @@ footer{font-size:.85rem;color:var(--muted);margin-top:32px;padding-top:24px;bord
   .toolbar .grow{flex-basis:100%;width:100%}
   dialog :is(input,select){font-size:16px}
 }
-</style><link rel="stylesheet" href="live.css?v=20261125-18"></head>
+</style><link rel="stylesheet" href="live.css?v=20261209-1"></head>
 <body>
 <header>
 <div class="site-top"><div class="brand">
@@ -598,9 +598,17 @@ window.IRASBadminton = createBadmintonRules();
   // 사용자가 확인한 한글 표기. 기존 선수 ID와 영문 원본은 연결 기준으로 유지합니다.
   const koreanNames=new Map([["kyung-tae kim","김경태"],["geon lee","이건"],["min-gon cho","조민곤"],["woo-hyuk choi","최우혁"],["seong-ryeol park","박성렬"],["jun-ho jung","정준호"],["hyun-dong kim","김현동"],["oh-tae jang","장오태"],["yeong-jin choe","최영진"],["seung-hwan kim","김승환"],["in-woo bang","방인우"],["young-kang kim","김영강"],["sang-wook park","박상욱"],["won-woo park","박원우"],["so-yeon an","안소연"],["hae-jun lee","이해준"],["ji-hye jeon","전지혜"],["won-jae song","송원제"],["se-jun park","박세준"],["ji-yong ryu","유지용"],["sol-ji kim","김솔지"],["da-seul ji","지다슬"]]);
   const englishNames=new Map([...koreanNames].map(([en,ko])=>[ko,en]));
+  englishNames.set('김경태 교수님','kyung-tae kim');
   const englishAliases=new Map([['sung-ryul park','seong-ryeol park'],['yeong-jin choi','yeong-jin choe']]);
   const normalizedName=name=>{const value=String(name).normalize('NFKC').replace(/,?\s*Ph\.?D\.?\s*$/i,'').replace(/\s+/g,' ').trim().toLocaleLowerCase('en');return englishAliases.get(value)||value;};
-  const displayName=name=>koreanNames.get(normalizedName(name))||String(name??'');
+  const recordName=name=>{
+    const key=normalizedName(name);
+    return koreanNames.get(englishNames.get(key)||key)||String(name??'');
+  };
+  const displayName=name=>{
+    const label=recordName(name);
+    return label==='김경태'?'김경태 교수님':label;
+  };
   R.displayName = displayName;
   R.sheetRoster = function(session) {
     const names=new Map(session.players.map(p=>[p.id,displayName(p.name)]));
@@ -847,7 +855,7 @@ window.IRASBadminton = createBadmintonRules();
   function render(){renderSetup();renderMatches();renderRank();renderIndividual();$('#export').disabled=!state;chooseTab(view);}
   function adopt(s){state=R.validate(s);teams=R.copy(state.teams);roster=roster.filter(p=>!state.players.some(n=>n.id===p.id)).concat(R.copy(state.players));selected=new Set(state.players.map(p=>p.id));$('#title').value=s.title;$('#date').value=s.date;$('#team-count').value=s.teams.length;$('#court-count').value=s.courts;view='matches';persist();render();}
   function invalidate(){state=null;teams=[];persist();render();}
-  function download(){if(!state)throw Error('대진을 먼저 만들어 주세요.');const blob=new Blob([R.markdown({...state,players:state.players.map(p=>({...p,name:displayName(p.name)}))})],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=state.date+'-'+state.id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message('MD 다운로드를 요청했습니다. 저장한 파일을 확인해 주세요.');}
+  function download(){if(!state)throw Error('대진을 먼저 만들어 주세요.');const blob=new Blob([R.markdown({...state,players:state.players.map(p=>({...p,name:recordName(p.name)}))})],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=state.date+'-'+state.id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message('MD 다운로드를 요청했습니다. 저장한 파일을 확인해 주세요.');}
   $('#date').value=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
   document.querySelector('main>nav').onclick=e=>{const b=e.target.closest('[data-tab]');if(b)chooseTab(b.dataset.tab);};
 
@@ -1141,4 +1149,4 @@ window.IRASBadminton = createBadmintonRules();
   }).catch(()=>{});
   Promise.allSettled([fetch('players.json',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('선수 명단을 불러오지 못했습니다.');const data=R.roster(await r.json());data.players.forEach(p=>publishedTiers.set(p.id,p.tier));defaultsLoaded=true;if(pendingGuestCleanup.length&&draftCurrent()){removeMeetingGuests();persist();}renderSetup();if(!roster.length&&!state){roster=data.players;selected=new Set(roster.filter(p=>!defaultAbsent.has(p.id)).map(p=>p.id));persist();render();}}).catch(e=>{message(e.message,true);}).then(()=>loadMembers(false)),(recordIndexReady=fetch('records.json',{cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('지난 기록 목록을 불러오지 못했습니다.');published=R.index(await r.json());$('#history-list').innerHTML=published.sessions.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(s=>'<div class="record"><div><strong>'+esc(s.title)+'</strong><small>'+esc(s.date)+'</small></div><button data-record="'+s.id+'">기록 불러오기</button></div><div data-history-rank="'+s.id+'"></div>').join('')||'<p class="empty">아직 게시된 모임이 없습니다. 첫 리그의 MD를 관리자에서 등록하세요.</p>';}).catch(e=>{recordIndexError=e.message;message(e.message,true);}))]).then(results=>{refreshIndividual();const errors=results.filter(r=>r.status==='rejected');if(errors.length)message(errors.map(r=>r.reason.message).join(' ')+' 로컬 경기와 MD는 계속 사용할 수 있습니다.',true);});
 })();
-</script><script src="live-config.js"></script><script src="vendor/supabase-2.119.2.js"></script><script src="vendor/qrcode-2.0.4.js"></script><script src="live.js?v=20261125-18"></script></body></html>
+</script><script src="live-config.js"></script><script src="vendor/supabase-2.119.2.js"></script><script src="vendor/qrcode-2.0.4.js"></script><script src="live.js?v=20261209-1"></script></body></html>
