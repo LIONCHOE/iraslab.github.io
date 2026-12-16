@@ -1,5 +1,74 @@
 (() => {
   'use strict';
+  const menus = ['people', 'news', 'lab-life'];
+  function month(date = new Date()) {
+    return new Date(date.getTime() + 9 * 3600000).toISOString().slice(0, 7).replace('-', '/');
+  }
+  async function digest(bytes) {
+    const prefix = new TextEncoder().encode('blob ' + bytes.length + '\0');
+    const data = new Uint8Array(prefix.length + bytes.length);
+    data.set(prefix);
+    data.set(bytes, prefix.length);
+    const hash = await crypto.subtle.digest('SHA-1', data);
+    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Promote only exact local image references in the three editor-owned documents.
+  function analyze(files, docs) {
+    const byPath = new Map(files.map(file => [file.path, file]));
+    const byHash = new Map();
+    for (const file of files) {
+      file.uses = new Map();
+      file.count = 0;
+      const group = byHash.get(file.sha) || [];
+      group.push(file);
+      byHash.set(file.sha, group);
+    }
+    for (const [menu, html] of docs) {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      function mark(url, node) {
+        const item = byPath.get(url);
+        if (!item) return;
+        const label = node?.querySelector('h3')?.textContent.trim();
+        if (!label) return;
+        item.uses.set(menu, new Set([...(item.uses.get(menu) || []), label]));
+        item.count++;
+      }
+      for (const n of doc.querySelectorAll('main img[src], main [data-photo], main [data-full]')) {
+        const owner = n.closest('article') || n.closest('main section > div > div');
+        for (const attr of ['src', 'data-photo', 'data-full']) mark(n.getAttribute(attr), owner);
+      }
+      if (menu === 'lab-life') {
+        const script = [...doc.scripts].find(n => n.textContent.includes('const lightboxData ='));
+        const data = script?.textContent.match(/const lightboxData\s*=\s*(\[[\s\S]*?\]);/);
+        if (!data) throw Error('Lab Life 사진 목록을 확인할 수 없습니다.');
+        JSON.parse(data[1]).forEach((entry, i) => {
+          const node = doc.querySelector('main article [data-item-index="' + i + '"]')?.closest('article');
+          for (const url of entry.images) mark(url, node);
+        });
+      }
+    }
+    for (const f of files) {
+      const name = f.path.split('/').pop();
+      const stamp = name.match(/^(\d{13})-/);
+      f.month = f.path.match(/\/(\d{4}\/\d{2})\//)?.[1] || (stamp ? month(new Date(Number(stamp[1]))) : '');
+      f.menu = f.uses.size > 1 ? 'shared' : [...f.uses.keys()][0] || f.path.split('/')[3];
+      const occurrences = [...docs.values()].reduce((n, html) => n + html.split(f.path).length - 1, 0);
+      f.unknown = occurrences !== f.count;
+      f.duplicates = byHash.get(f.sha).filter(other => other !== f);
+      if (!f.unknown && f.count && f.month && f.path === '/images/admin/' + name) {
+        const target = '/images/admin/' + f.menu + '/' + f.month + '/' + name;
+        if (!byPath.has(target) || byPath.get(target).sha === f.sha) f.target = target;
+        else f.unknown = true;
+      }
+    }
+    return files;
+  }
+  window.IRASMedia = {month, digest, analyze, menus};
+})();
+
+(() => {
+  'use strict';
   const environment = window.IRASAdminEnvironment;
   let target = null;
   let REPO = '', BRANCH = '';
@@ -30,7 +99,7 @@
   }
   function clearImages() {
     for (const image of images.values()) URL.revokeObjectURL(image.preview);
-    images.clear();
+    images.clear(); copies.clear(); mediaBase = inventoryHead = ''; inventory = [];
   }
   function stage() {
     if (page === 'people') rules.normalizePeople(doc);
@@ -103,7 +172,7 @@
           const root = new URL('../', location.href);
           const address = item.url.startsWith('/') && !item.url.startsWith(root.pathname)
             ? root.pathname.replace(/\/$/, '') + item.url : item.url;
-          img.src = images.get(item.url)?.preview || address;
+          img.src = images.get(item.url)?.preview || originalPreview(item.url) || address;
         }
         const label = document.createElement('span');
         label.textContent = (index + 1) + (index === 0 ? ' · 첫 사진 · ' : ' · ') + (item.file?.name || item.url.split('/').pop() || item.url);
@@ -143,7 +212,7 @@
     $('#search').closest('.toolbar').hidden = page === 'badminton';
     if (page === 'badminton') return renderBadminton();
     const q=$('#search').value.toLowerCase().trim();const items=list().filter(x=>!q||JSON.stringify(data(x)).toLowerCase().includes(q));$('#count').textContent=`${items.length}개 항목`;
-    $('#items').replaceChildren(...items.map(item=>{const d=data(item);const row=document.createElement('div');row.className=page==='publications'?'item publication-item':'item';const body=document.createElement('div');body.innerHTML=`<strong>${safe(d.name||d.title)}</strong><small>${safe(d.section||d.type||d.date)} ${safe(d.role||d.year||'')}</small>`;const actions=document.createElement('div');actions.className='actions';for(const [label,fn,cls] of [['수정',()=>form(item)],['↑',()=>move(item,-1)],['↓',()=>move(item,1)],['삭제',()=>remove(item),'danger']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls||'';b.onclick=fn;actions.append(b)}if(page!=='publications'){const image=document.createElement('img');image.src=images.get(d.photo)?.preview||environment.previewUrl(window.location.href,d.photo||'');image.alt='';image.onerror=()=>image.removeAttribute('src');row.append(image)}row.append(body,actions);return row}));}
+    $('#items').replaceChildren(...items.map(item=>{const d=data(item);const row=document.createElement('div');row.className=page==='publications'?'item publication-item':'item';const body=document.createElement('div');body.innerHTML=`<strong>${safe(d.name||d.title)}</strong><small>${safe(d.section||d.type||d.date)} ${safe(d.role||d.year||'')}</small>`;const actions=document.createElement('div');actions.className='actions';for(const [label,fn,cls] of [['수정',()=>form(item)],['↑',()=>move(item,-1)],['↓',()=>move(item,1)],['삭제',()=>remove(item),'danger']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls||'';b.onclick=fn;actions.append(b)}if(page!=='publications'){const image=document.createElement('img');image.src=images.get(d.photo)?.preview||originalPreview(d.photo)||environment.previewUrl(window.location.href,d.photo||'');image.alt='';image.onerror=()=>image.removeAttribute('src');row.append(image)}row.append(body,actions);return row}));}
   const types=rules.types;
   function updateClassificationButtons(picker) {
     const kind=picker.dataset.kind, region=picker.dataset.region;
@@ -359,22 +428,140 @@
     });
   }
   // Read images into this session's draft; no GitHub write occurs here.
+  const media = window.IRASMedia;
+  const copies = new Map();
+  const originalUrls = new Map();
+  const originalPreview = path => originalUrls.has(path) ? new URL('..' + originalUrls.get(path), location.href).href : '';
+  let inventoryHead = '', inventory = [], mediaBase = '';
+  async function inventoryAt(ref) {
+    if (inventoryHead === ref) return inventory;
+    const result = await api('/repos/' + REPO + '/git/trees/' + ref + '?recursive=1');
+    if (result.truncated || !Array.isArray(result.tree)) throw Error('전체 이미지 목록이 필요합니다.');
+    inventory = result.tree.filter(f => f.type === 'blob' && /^images\/admin\/(?:[\w-]+\/)*[\w.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(f.path))
+      .map(f => ({path:'/' + f.path, sha:f.sha}));
+    inventoryHead = ref;
+    return inventory;
+  }
+  const panel = $('#media');
+  function closeMedia() {
+    panel.close();
+    $('#media-list').replaceChildren();
+    $('#media-stage').onclick = $('#media-all').onclick = null;
+    $('.media-filters').oninput = null;
+  }
+  $('#media-close').onclick = closeMedia;
+  panel.oncancel = e => { e.preventDefault(); closeMedia(); };
+  $('#media-open').onclick = async () => {
+    if (busy || !$('#form-area').hidden) return status('편집 중인 항목을 먼저 반영하거나 취소하세요.', true);
+    setBusy(true);
+    try {
+      const base = await head();
+      if (mediaBase && mediaBase !== base) throw Error('기준 버전이 변경되었습니다. 대기 중인 작업을 확인하세요.');
+      const files = (await inventoryAt(base)).map(f => ({...f}));
+      const docs = new Map();
+      for (const menu of media.menus) {
+        const d = await getDraft(paths[menu], base);
+        docs.set(menu, serialize(d.doc));
+      }
+      media.analyze(files, docs);
+      const selectedFiles = new Set();
+      let shown = [];
+      function draw() {
+        const q = $('#media-query').value.trim().toLowerCase();
+        const menu = $('#media-menu').value;
+        const m = $('#media-month').value.replace('-', '/');
+        const filter = $('#media-state').value;
+        shown = files.filter(f => (!menu || menu === f.menu || f.uses.has(menu)) && (!m || f.month === m) &&
+          (!filter || (filter === 'ready' ? f.target : filter === 'duplicate' ? f.duplicates.length : !f.count || f.unknown)) &&
+          [f.path, ...[...f.uses.values()].flatMap(s => [...s])].join(' ').toLowerCase().includes(q));
+        $('#media-count').textContent = shown.length + '장 · 선택 ' + selectedFiles.size;
+        $('#media-list').replaceChildren(...shown.map(f => {
+          const card = document.createElement('div');
+          card.className = 'media-row';
+          const uses = [...f.uses].map(([k, labels]) => paths[k] + ' · ' + [...labels].join(', ')).join(' / ');
+          card.innerHTML = '<input type="checkbox" aria-label="이전 선택"><a target="_blank" rel="noopener"><img loading="lazy" alt="사진 미리보기"></a><div><strong></strong><p></p><small></small></div>';
+          const check = $('input', card);
+          check.checked = selectedFiles.has(f);
+          check.disabled = !f.target;
+          check.onchange = () => {
+            if (check.checked) selectedFiles.add(f); else selectedFiles.delete(f);
+            $('#media-count').textContent = shown.length + '장 · 선택 ' + selectedFiles.size;
+          };
+          $('a', card).href = $('img', card).src = new URL('..' + f.path, location.href).href;
+          $('strong', card).textContent = uses || '참조 미확인';
+          $('p', card).textContent = f.path + (f.target ? ' → ' + f.target : '');
+          $('small', card).textContent = [f.month, f.unknown ? '확인 필요 · 이전 제외' : '', ...f.duplicates.map(d => '동일 파일 ' + d.path)].filter(Boolean).join(' · ');
+          return card;
+        }));
+      }
+      $('.media-filters').oninput = draw;
+      $('#media-all').onclick = () => {
+        const ready = shown.filter(f => f.target);
+        const clear = ready.every(f => selectedFiles.has(f));
+        ready.forEach(f => clear ? selectedFiles.delete(f) : selectedFiles.add(f));
+        draw();
+      };
+      $('#media-stage').onclick = () => {
+        if (!selectedFiles.size) return alert('이전 가능한 사진을 선택하세요.');
+        const changes = new Map();
+        for (const [menu, html] of docs) {
+          let next = html;
+          for (const f of selectedFiles) next = next.replaceAll(f.path, f.target);
+          if (next !== html) changes.set(menu, parse(next));
+        }
+        if (!confirm([...selectedFiles].map(f => f.path + ' → ' + f.target).join('\n') +
+          '\n' + [...changes.keys()].map(k => paths[k]).join(', ') + '\n변경사항에 반영할까요?')) return;
+        for (const f of selectedFiles) {
+          copies.set(f.target, f.sha);
+          originalUrls.set(f.target, f.path);
+        }
+        mediaBase = base;
+        for (const [menu, next] of changes) {
+          Object.assign(drafts.get(paths[menu]), {doc:next, dirty:true});
+          if (page === menu) doc = next;
+        }
+        operationCount++;
+        closeMedia();
+        render();
+        updateDraftStatus();
+        status('사진 이전을 반영했습니다. 변경사항 업로드 전까지 취소할 수 있습니다.');
+      };
+      panel.showModal();
+    } catch (e) { status(e.message, true); }
+    finally { setBusy(false); }
+    if (panel.open) $('.media-filters').oninput();
+  };
   async function upload(files) {
     for (const file of files) {
       if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) throw Error('JPG, PNG, WebP, GIF 사진만 사용할 수 있습니다.');
       if (file.size > 8 * 1024 * 1024) throw Error('사진 한 장은 8 MB 이하로 선택하세요.');
     }
     const staged = [];
+    if (!files.length) return [];
+    const ref = await head();
+    const known = await inventoryAt(ref);
+    const urls = [];
+    let reused = false;
     for (const file of files) {
       const ext = ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'})[file.type];
-      const path = `/images/admin/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+      const path = `/images/admin/${page}/${media.month()}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
       const bytes = new Uint8Array(await file.arrayBuffer());
+      const hash = await media.digest(bytes);
+      const match = [...staged, ...images].find(([,img]) => img.sha === hash)?.[0] ||
+        known.find(f => f.sha === hash)?.path;
+      if (match && confirm('동일한 사진을 재사용할까요? 취소하면 새 파일로 추가합니다.\n' + match)) {
+        if (!images.has(match) && !staged.some(([url]) => url === match)) reused = true;
+        urls.push(match);
+        continue;
+      }
+      urls.push(path);
       let raw = '';
       for (let i = 0; i < bytes.length; i += 32768) raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
-      staged.push([path, {content:btoa(raw), preview:URL.createObjectURL(file)}]);
+      staged.push([path, {sha:hash, content:btoa(raw), preview:URL.createObjectURL(file)}]);
     }
     for (const [path, image] of staged) images.set(path, image);
-    return staged.map(([path]) => path);
+    if (reused) mediaBase ||= ref;
+    return urls;
   }
   async function save(event){event.preventDefault();if(busy)return;
     if(page==='publications'){
@@ -452,6 +639,7 @@
     try {
       status('업로드 준비 중…');
       const baseHead = await head();
+      if (mediaBase && baseHead !== mediaBase) throw Error('사진을 선택한 이후 저장소가 변경되었습니다. 임시 수정은 유지했습니다. 최신 버전에서 다시 확인하세요.');
       const publications = drafts.get(paths.publications);
       if (publications?.dirty) {
         rules.normalizePublications(publications.doc);
@@ -472,6 +660,11 @@
       const parent = await api(`/repos/${REPO}/git/commits/${baseHead}`);
       const snapshots = new Map(entries.map(([path, state]) => [path, state.raw ? state.text : serialize(state.doc)]));
       const tree = [...snapshots].map(([path, content]) => ({path, mode:'100644', type:'blob', content}));
+      for (const [path, hash] of copies) {
+        if ([...snapshots.values()].some(html => html.includes(path))) {
+          tree.push({path:path.slice(1), mode:'100644', type:'blob', sha:hash});
+        }
+      }
       const usedImages = [...images.entries()].filter(([path]) => [...snapshots.values()].some(html => html.includes(path)));
       // Blob uploads do not update the branch or start a Pages deployment.
       for (let i = 0; i < usedImages.length; i += 3) {
@@ -1180,7 +1373,7 @@ function createBadmintonRules() {
   $('#logout').onclick = () => {
     if (busy) return;
     if ((dirtyDrafts().length || formDirty) && !confirm('업로드하지 않은 변경사항이 있습니다. 취소하고 연결을 해제할까요?')) return;
-    badmintonManual=null;badmintonResumeAfterMembers=false;badmintonPhotos.clear();lookupRequest?.abort();lookupRequest=null;token = ''; $('#token').value = ''; doc = null; source = ''; sha = ''; user = ''; selected = null; pending = null; drafts.clear(); clearImages(); operationCount = 0; formDirty = false;
+    badmintonManual=null;badmintonResumeAfterMembers=false;badmintonPhotos.clear();lookupRequest?.abort();lookupRequest=null;token = ''; $('#token').value = ''; doc = null; source = ''; sha = ''; user = ''; selected = null; pending = null; drafts.clear(); originalUrls.clear(); clearImages(); operationCount = 0; formDirty = false;
     $('#editor').hidden = true; $('#login').hidden = false; updateDraftStatus(); status('연결을 해제했습니다.');
   };
   $('#tabs').onclick = async e => {

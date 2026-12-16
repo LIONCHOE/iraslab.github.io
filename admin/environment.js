@@ -38,6 +38,9 @@
         const badmintonFile = ['badminton/players.json', 'badminton/records.json'].includes(file) || /^badminton\/records\/[a-zA-Z0-9-]+\.md$/.test(file);
         if ((contentFiles.includes(file) || badmintonFile) && query && [...query].length === 1 && query.has('ref') && (query.get('ref') === target.branch || isSha(query.get('ref')))) return;
       }
+      const trees = prefix + '/git/trees/';
+      if (target === sandbox && path.startsWith(trees) && path.endsWith('?recursive=1') &&
+          isSha(path.slice(trees.length, -'?recursive=1'.length))) return;
       if (path.startsWith(prefix + '/git/commits/') && isSha(path.slice((prefix + '/git/commits/').length))) return;
       if (path.startsWith(prefix + '/compare/')) {
         const parts = path.slice((prefix + '/compare/').length).split('...');
