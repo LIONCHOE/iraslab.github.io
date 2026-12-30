@@ -147,9 +147,9 @@ async function loadEquipment() {
 }
 function equipmentTabs(canEdit) {
   const tabs = [['member', 'Documents'], ['equipment', 'Equipment']];
-  if (canEdit) tabs.push(['eqadmin', '장비 관리'], ['manage', '자료 관리']);
+  if (canEdit) tabs.push(['manage', '자료 관리'], ['eqadmin', '장비 관리']);
   content.insertAdjacentHTML('beforebegin', `<nav id="subnav" aria-label="자료실 메뉴" class="container-page">
-    ${tabs.map(([id, label]) => `<button data-view="${id}" ${view === id ? 'aria-current="page"' : ''} ${id === 'eqadmin' ? 'class="eq-manage"' : ''}>${label}</button>`).join('')}
+    ${tabs.map(([id, label]) => `<button data-view="${id}" ${view === id ? 'aria-current="page"' : ''} ${id === 'manage' ? 'class="eq-manage"' : ''}>${label}</button>`).join('')}
   </nav>`);
 }
 async function refresh(target) {
