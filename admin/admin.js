@@ -66,6 +66,105 @@
     const g=page==='lab-life'?gallery()[index]:null;
     return {title:$('h3',n)?.textContent.trim()||'',date:$('p.text-sm',n)?.textContent.trim()||'',description:page==='lab-life'?($('h3 + p',n)?.textContent.trim()||''):'',photo:g?.images?.[0]||$('[data-lightbox]',n)?.dataset.full||$('img',n)?.getAttribute('src')||'',photos:g?.images?.join('\n')||[...n.querySelectorAll('[data-lightbox]')].map(b=>b.dataset.full).join('\n'),index};
   }
+  function newsLinkEditor(article) {
+    const group = document.createElement('fieldset');
+    group.className = 'news-links';
+    const legend = document.createElement('legend');
+    legend.textContent = '관련 기사 (선택)';
+    const hint = document.createElement('p');
+    hint.className = 'note';
+    hint.textContent = '기사 이름을 비우면 “Read article”로 표시합니다. 링크는 새 탭에서 열립니다.';
+    const rows = document.createElement('div');
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.textContent = '+ 관련 기사 추가';
+
+    function append(link) {
+      const row = document.createElement('div');
+      row.className = 'news-link-row';
+      function input(label, type, value, placeholder) {
+        const host = document.createElement('label');
+        host.textContent = label;
+        const field = document.createElement('input');
+        field.type = type;
+        field.placeholder = placeholder;
+        field.value = value;
+        field.oninput = () => {
+          for (const control of row.querySelectorAll('input')) control.setCustomValidity('');
+        };
+        host.append(field);
+        row.append(host);
+        return field;
+      }
+      const name = input('기사 이름', 'text', link?.querySelector('[data-news-label]')?.textContent || '', '예: POSTECH News');
+      input('기사 URL', 'url', link?.getAttribute('href') || '', 'https://');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'danger';
+      remove.textContent = '링크 삭제';
+      remove.onclick = () => {
+        row.remove();
+        formDirty = true;
+        add.focus();
+      };
+      row.append(remove);
+      rows.append(row);
+      return name;
+    }
+    article?.querySelectorAll('[data-news-links] a').forEach(append);
+    add.onclick = () => {
+      append().focus();
+      formDirty = true;
+    };
+    group.append(legend, hint, rows, add);
+    $('#fields [name=photos]').closest('label').before(group);
+  }
+
+  function readNewsLinks() {
+    const links = [];
+    for (const row of document.querySelectorAll('#fields .news-link-row')) {
+      const [name, address] = row.querySelectorAll('input');
+      const label = name.value.trim();
+      const href = address.value.trim();
+      if (!label && !href) continue;
+      let url;
+      try { url = new URL(href); } catch { /* 아래에서 해당 입력란에 안내합니다. */ }
+      if (!/^https:\/\/[^/\s\\]/i.test(href) || /[\s\\]/.test(href) || !url?.hostname || url.username || url.password) {
+        address.setCustomValidity('기사 URL은 로그인 정보 없이 https://로 시작하는 전체 주소를 입력하세요.');
+        address.reportValidity();
+        return null;
+      }
+      links.push({label:label || 'Read article', href});
+    }
+    return links;
+  }
+
+  function updateNewsLinks(article, links) {
+    article.querySelector('[data-news-links]')?.remove();
+    if (!links.length) return;
+    // 공개 페이지는 관리자 CSS를 불러오지 않으므로 링크에 필요한 스타일만 함께 저장합니다.
+    const group = doc.createElement('div');
+    group.dataset.newsLinks = '';
+    group.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:0 1.3rem;margin-top:.75rem';
+    for (const {label, href} of links) {
+      const a = doc.createElement('a');
+      a.href = href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.className = 'text-sm font-semibold hover:underline';
+      a.style.cssText = 'display:inline-flex;align-items:center;gap:.3rem;min-height:2.5rem;max-width:100%;color:#b80057;overflow-wrap:anywhere';
+      const text = doc.createElement('span');
+      text.dataset.newsLabel = '';
+      text.textContent = label;
+      const arrow = doc.createElement('span');
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '↗';
+      a.append(text, arrow);
+      group.append(a);
+    }
+    $('h3', article).after(group);
+  }
+
   let orderedPhotos = [];
   function photoEditor(input) {
     const field = $('#fields [name=photos]');
@@ -73,7 +172,10 @@
     list.className = 'photo-order';
     const heading = document.createElement('strong');
     heading.textContent = '사진 순서';
-    $('#fields').append(heading, list);
+    const hint = document.createElement('p');
+    hint.className = 'note';
+    hint.textContent = '이 게시글에서만 사진을 뺍니다. 마지막 사진은 새 사진을 추가한 뒤 삭제할 수 있습니다.';
+    $('#fields').append(heading, hint, list);
     orderedPhotos = [];
     function readAddresses() {
       const urls = field.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -82,6 +184,11 @@
         if (item.file) return [item];
         return index < urls.length ? [{url:urls[index++]}] : [];
       }).concat(urls.slice(index).map(url => ({url})));
+      draw();
+    }
+    function syncPhotos() {
+      field.value = orderedPhotos.filter(photo => !photo.file).map(photo => photo.url).join('\n');
+      formDirty = true;
       draw();
     }
     function draw() {
@@ -114,14 +221,29 @@
           button.onclick = () => {
             if (busy || next < 0 || next >= orderedPhotos.length) return;
             [orderedPhotos[index], orderedPhotos[next]] = [orderedPhotos[next], orderedPhotos[index]];
-            field.value = orderedPhotos.filter(photo => !photo.file).map(photo => photo.url).join('\n');
-            formDirty = true;
-            draw();
+            syncPhotos();
             const buttons = list.children[next].querySelectorAll('button');
             (buttons[delta < 0 ? 0 : 1].disabled ? buttons[delta < 0 ? 1 : 0] : buttons[delta < 0 ? 0 : 1]).focus();
           };
           row.append(button);
         }
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'danger';
+        remove.textContent = '삭제';
+        remove.setAttribute('aria-label', (index + 1) + '번 사진 삭제');
+        if (orderedPhotos.length === 1) {
+          remove.disabled = true;
+          remove.dataset.orderBoundary = '';
+        }
+        remove.onclick = () => {
+          if (busy || orderedPhotos.length <= 1) return;
+          orderedPhotos.splice(index, 1);
+          syncPhotos();
+          const next = list.children[Math.min(index, orderedPhotos.length - 1)];
+          (next.querySelector('.danger:not(:disabled)') || input).focus();
+        };
+        row.append(remove);
         list.append(row);
       });
     }
@@ -218,6 +340,7 @@
     return [{key:'title',label:'제목',required:true},{key:'date',label:'게시 날짜',required:true},{key:'description',label:'본문',multiline:true},{key:'photos',label:'사진 주소 (한 줄에 하나)',multiline:true,placeholder:'/_astro/photo-1.jpg'}];}
   function form(item=null){if(busy||!guardForm())return;lookupRequest?.abort();lookupRequest=null;formDirty=false;selected=item;pending=null;const d=item?data(item):{};$('#form-title').textContent=item?'항목 수정':'새 항목 추가';$('#fields').replaceChildren(...fields().map(f=>{if(page==='publications'&&f.key==='type')return publicationClassification(d.type);const label=document.createElement('label');label.textContent=f.label;let control;if(f.options){control=document.createElement('select');for(const opt of f.options){const o=document.createElement('option');o.value=o.textContent=opt;control.append(o)}}else{control=document.createElement(f.multiline?'textarea':'input');if(!f.multiline)control.type=f.key==='paperUrl'?'url':'text';control.placeholder=f.placeholder||''}control.name=f.key;control.value=d[f.key]||'';control.required=!!f.required;label.append(control);return label}));
     if(page==='publications')addPublicationLookup();
+    if (page === 'news') newsLinkEditor(item?.node);
     if(page!=='publications'){const label=document.createElement('label');label.textContent=page==='lab-life'?'새 사진 파일 (여러 장 가능)':'새 사진 파일';const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp,image/gif';input.multiple=page==='lab-life'||page==='news';input.onchange=()=>{pending=[...input.files];formDirty=true;status(`${pending.length}개 파일은 저장을 누르면 업로드됩니다.`)};label.append(input);$('#fields').append(label);if(input.multiple)photoEditor(input)}$('#form-area').hidden=false;$('#form-area').scrollIntoView({behavior:'smooth',block:'start'});}
   function personCard(d){const wrap=doc.createElement('div');wrap.className='text-center';wrap.innerHTML=`<button type="button" data-person-trigger class="group block w-full text-center"><div class="mx-auto h-32 w-32 overflow-hidden rounded-full ring-1 ring-slate-200 transition duration-300 group-hover:shadow-md group-hover:ring-2 group-hover:ring-primary-300"><img class="h-full w-full object-cover" loading="lazy" alt=""></div><h3 class="mt-3 font-serif text-base text-slate-900 group-hover:text-primary-700"></h3><p class="text-sm text-slate-600"></p></button>`;return wrap;}
   function updatePerson(node,d) {
@@ -378,6 +501,8 @@
       if(!picker.dataset.kind)return showClassificationDialog('논문 유형을 선택하지 않았습니다. 저널, 학회 또는 특허를 선택해 주세요.','kind');
       if(picker.dataset.kind!=='Patent'&&!picker.dataset.region)return showClassificationDialog('지역을 선택하지 않았습니다. 국외 또는 국내를 선택해 주세요.','region');
     }
+    const newsLinks = page === 'news' ? readNewsLinks() : [];
+    if (!newsLinks) return;
     lookupRequest?.abort();lookupRequest=null;const d=Object.fromEntries(new FormData($('#content-form')));const backup=serialize(doc);const selectedIndex=selected?list().findIndex(x=>x.node===selected.node):-1;setBusy(true);try{if (page === 'news' || page === 'lab-life') {
         const files = orderedPhotos.filter(item => item.file);
         const urls = await upload(files.map(item => item.file));
@@ -388,7 +513,14 @@
       }
       if(page==='people'){const section=sections().find(s=>s.querySelector('h2').textContent.trim()===d.section);if(!section)throw Error('섹션을 찾지 못했습니다.');const node=selected?.node||personCard(d);updatePerson(node,d);if(!selected||selected.section!==d.section)grid(section).append(node)}
       else if(page==='publications'){const node=selected?.node||pubCard();updatePub(node,d);if(!selected){const list=doc.querySelector('[data-pub-list]')||doc.querySelector('li[data-pub]')?.parentElement;const first=[...list.querySelectorAll(':scope > li[data-pub]')].find(x=>x.dataset.pubType===d.type);first?list.insertBefore(node,first):list.append(node)}}
-      else{const node=selected?.node||articleCard();if(page==='news'){d.photos=(d.photos||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(!d.photos.length)throw Error('사진 주소나 업로드할 사진을 입력하세요.');d.photo=d.photos[0]}if(page==='lab-life'){const galleries=gallery(),photos=(d.photos||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(!photos.length)throw Error('사진 주소나 업로드할 사진을 입력하세요.');d.photo=photos[0];d.photos=photos;const index=selected?list().findIndex(x=>x.node===node):0;if(selected)galleries[index]={images:photos,caption:d.title,date:d.date};else galleries.unshift({images:photos,caption:d.title,date:d.date});setGallery(galleries);d.index=index}updateArticle(node,d);if(!selected)articleContainer().prepend(node)}
+      else{const node=selected?.node||articleCard();if(page==='news'){d.photos=(d.photos||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(!d.photos.length)throw Error('사진 주소나 업로드할 사진을 입력하세요.');d.photo=d.photos[0]}if(page==='lab-life'){const galleries=gallery(),photos=(d.photos||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(!photos.length)throw Error('사진 주소나 업로드할 사진을 입력하세요.');d.photo=photos[0];d.photos=photos;const index=selected?list().findIndex(x=>x.node===node):0;if(selected)galleries[index]={images:photos,caption:d.title,date:d.date};else galleries.unshift({images:photos,caption:d.title,date:d.date});setGallery(galleries);d.index=index}updateArticle(node,d);
+        if (page === 'news') {
+          updateNewsLinks(node, newsLinks);
+          const grid = $('[data-lightbox]', node).parentElement;
+          grid.classList.toggle('grid-cols-1', d.photos.length === 1);
+          grid.classList.toggle('grid-cols-2', d.photos.length > 1);
+        }
+        if(!selected)articleContainer().prepend(node)}
       stage();$('#form-area').hidden=true;selected=null;pending=null;formDirty=false;
     }catch(e){doc=parse(backup);drafts.get(paths[page]).doc=doc;selected=selectedIndex>=0?list()[selectedIndex]:null;formDirty=true;render();status(e.message+' 입력을 다시 확인하세요.',true)}finally{setBusy(false)}}
   function remove(item) {
