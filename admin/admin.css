@@ -59,7 +59,7 @@
 }
 /* 선수 사진: 고정 프레임과 로딩 실패 시 이니셜 */
 .badminton-avatar{position:relative;display:inline-grid;place-items:center;width:42px;height:42px;min-width:42px;max-width:42px;overflow:hidden;border-radius:50%;background:#fce7f3;isolation:isolate}.badminton-avatar>.badminton-initial{display:grid;place-items:center;width:100%;height:100%;color:#9d174d;font-size:14px;font-weight:700;line-height:1}.badminton-avatar>img{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:100%;object-fit:cover;object-position:50% 25%;border-radius:inherit;background:#fce7f3}
-.photo-order-row{display:grid;grid-template-columns:48px minmax(0,1fr) auto auto;gap:.5rem;align-items:center;margin:.5rem 0}.photo-order-row img{width:48px;height:48px;object-fit:cover}.photo-order-row span{overflow-wrap:anywhere}.photo-order-row button{white-space:nowrap}
+.photo-order-row{display:grid;grid-template-columns:48px minmax(0,1fr) auto auto auto;gap:.5rem;align-items:center;margin:.5rem 0}.photo-order-row img{width:48px;height:48px;object-fit:cover}.photo-order-row span{overflow-wrap:anywhere}.photo-order-row button{white-space:nowrap}
 
 .tier-group{--tier-ink:#174e85;--tier-tint:#e9f3ff;border:1px solid #d4dfe9;border-radius:10px;overflow:hidden;margin:18px 0}
 .tier-group[data-group-tier="2"]{--tier-ink:#165b48;--tier-tint:#e5f4ed}
@@ -116,3 +116,16 @@
 .resource-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0;color:#475569;font-size:14px}
 .resource-tools a{font-weight:600;color:#9e004b}
 .resource-tools button{background:#fff;border:1px solid #cbd5e1;color:#243750}
+
+.news-links{margin:1rem 0;padding:1rem;min-width:0;border:1px solid #dbe3ec;border-radius:8px}
+.news-links legend{padding:0 .4rem;font-weight:600}
+.news-links .note{margin:0 0 .7rem}
+.news-link-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:.75rem;align-items:end;margin-bottom:.8rem}
+.news-link-row label{min-width:0;margin:0}
+@media(max-width:680px){
+  .news-link-row{grid-template-columns:minmax(0,1fr);padding-bottom:.8rem;border-bottom:1px solid #dbe3ec}
+  .news-link-row button{justify-self:end}
+  .photo-order-row{grid-template-columns:repeat(3,minmax(0,1fr));margin:1rem 0;border-bottom:1px solid #dbe3ec;padding-bottom:.8rem}
+  .photo-order-row span{grid-column:2/-1;font-size:.875rem}
+  .photo-order-row button{padding-inline: .25rem}
+}
