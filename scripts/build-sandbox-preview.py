@@ -37,7 +37,8 @@ def allowed(name):
     if p.is_absolute() or any(x in {'.', '..'} for x in p.parts):
         return False
     if name in {'resources/index.html', 'resources/resources.css', 'resources/resources.js',
-                'resources/library.js', 'resources/demo.js'}:
+                'resources/library.js', 'resources/demo.js',
+                'resources/equipment.js', 'resources/equipment.css', 'resources/equipment-samples.json'}:
         return True
     if name in ROOT_FILES or name in ADMIN:
         return True

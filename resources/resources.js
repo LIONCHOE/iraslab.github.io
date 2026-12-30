@@ -11,6 +11,8 @@ const shortTitles = new Map([
   ['Radar Fundamentals', '레이더 기초'],
 ]);
 const icons = {
+  open: 'M6 18 18 6M7 6h11v11',
+  close: 'M5 5l14 14M19 5 5 19',
   folder: 'M2 6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20',
   chevron: 'm5 9 7 7 7-7',
   download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
@@ -74,6 +76,7 @@ async function run(fn) {
   }
 }
 function showModal(title, html, submit, save) {
+  modal.classList.remove('eq-modal');
   modal.innerHTML = `<form><h2 id="modalTitle">${title}</h2>${html}<p class="error" role="alert"></p><div class="flow"><button type="button" class="action secondary" id="cancel">취소</button><button class="action">${submit}</button></div></form>`;
   $('#cancel').onclick = () => {
     if (!busy) modal.close();
@@ -133,7 +136,24 @@ function signIn(signedIn) {
       });
     };
 }
+// The equipment editor is available only alongside the in-memory demo backend.
+let renderEquipment;
+async function loadEquipment() {
+  if (!resourceDemo || renderEquipment) return;
+  if (typeof createEquipmentDemo !== 'function') await script('./equipment.js');
+  const response = await fetch('./equipment-samples.json');
+  if (!response.ok) throw Error('equipment samples');
+  renderEquipment = createEquipmentDemo(await response.json());
+}
+function equipmentTabs(canEdit) {
+  const tabs = [['member', 'Documents'], ['equipment', 'Equipment']];
+  if (canEdit) tabs.push(['eqadmin', '장비 관리'], ['manage', '자료 관리']);
+  content.insertAdjacentHTML('beforebegin', `<nav id="subnav" aria-label="자료실 메뉴" class="container-page">
+    ${tabs.map(([id, label]) => `<button data-view="${id}" ${view === id ? 'aria-current="page"' : ''} ${id === 'eqadmin' ? 'class="eq-manage"' : ''}>${label}</button>`).join('')}
+  </nav>`);
+}
 async function refresh(target) {
+  document.getElementById('subnav')?.remove();
   const request = ++refreshId;
   role = null;
   data = [];
@@ -153,6 +173,11 @@ async function refresh(target) {
         : target === 'manage' && canEdit
           ? 'manage'
           : 'member';
+    if (resourceDemo && role && (target === 'equipment' || (target === 'eqadmin' && canEdit))) {
+      await loadEquipment();
+      if (request !== refreshId) return;
+      view = target;
+    }
     if (view === 'accounts') {
       const accountsList = await backend.accounts();
       if (request !== refreshId) return;
@@ -172,6 +197,8 @@ async function refresh(target) {
       );
     $('.intro h1').textContent = view === 'accounts' ? 'Members' : 'Resources';
     $('.intro p:last-of-type').textContent = {
+      equipment: '장비 보유 여부와 위치를 확인하세요. 담당자 이름을 누르면 연락처가 열립니다.',
+      eqadmin: '보유 여부와 담당자 연락처를 수정하고 설명서를 관리하세요.',
       member: '신입생을 위한 연구실 생활 안내와 연구 자료를 한곳에서 확인하세요.',
       login: '연구실 계정으로 로그인하면 구성원 전용 자료를 볼 수 있습니다.',
       manage: '자료와 공개 범위를 관리하세요. 저장한 변경 사항은 즉시 반영됩니다.',
@@ -182,11 +209,13 @@ async function refresh(target) {
         'beforeend',
         `<div class="user">${icon('person')} ${roleNames[role]}<button id="logout">로그아웃</button></div>`,
       );
-    if (view === 'login') signIn(state.signedIn);
+    if (resourceDemo && role && view !== 'accounts') equipmentTabs(canEdit);
+    if (view === 'equipment' || view === 'eqadmin') renderEquipment();
+    else if (view === 'login') signIn(state.signedIn);
     else if (view === 'accounts') accounts();
     else {
       library();
-      if (canEdit && view === 'member')
+      if (!resourceDemo && canEdit && view === 'member')
         content.insertAdjacentHTML(
           'afterbegin',
           '<div class="utility"><button class="link" data-view="manage">자료 관리</button></div>',
@@ -434,6 +463,12 @@ document.addEventListener('click', (e) => {
   }
 });
 $('#demo').hidden = !resourceDemo;
+if (resourceDemo) {
+  const style = document.createElement('link');
+  style.rel = 'stylesheet';
+  style.href = './equipment.css';
+  document.head.append(style);
+}
 run(async () => {
   try {
     backend = await resourceBackend();
