@@ -1,0 +1,455 @@
+'use strict';
+
+const $ = (s) => document.querySelector(s);
+const content = $('#content'),
+  modal = $('dialog'),
+  menu = $('#mobile-menu');
+const shortTitles = new Map([
+  ['신입생 연구실 생활 안내서', '생활 안내서'],
+  ['연구 환경 설정 가이드', '환경 설정'],
+  ['세미나 발표 양식', '세미나 양식'],
+  ['Radar Fundamentals', '레이더 기초'],
+]);
+const icons = {
+  folder: 'M2 6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20',
+  chevron: 'm5 9 7 7 7-7',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+  person: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 8 0 0 1 16 0',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  plus: 'M5 12h14M12 5v14',
+};
+const icon = (k) =>
+  `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k]}"/></svg>`;
+const esc = (t) =>
+  String(t)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+const roleNames = { owner: '계정 관리자', manager: '자료실 관리자', member: '구성원' };
+let refreshId = 0;
+let backend,
+  role,
+  view,
+  noticeTimer,
+  cat = 'All',
+  data = [],
+  users = [],
+  busy = false;
+function notice(t) {
+  clearTimeout(noticeTimer);
+  $('#toast').textContent = t;
+  $('#toast').hidden = false;
+  noticeTimer = setTimeout(() => ($('#toast').hidden = true), 4800);
+}
+function sizeText(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  return bytes < 1048576 ? Math.ceil(bytes / 1024) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
+}
+function message(e) {
+  if (e?.context?.status === 424)
+    return '초대는 전송됐지만 권한 등록에 실패했습니다. 기존 계정 등록을 사용하세요.';
+  if (e?.context?.status === 409) return '초대하지 못했습니다. 기존 계정 여부와 메일 전송 한도를 확인하세요.';
+  if (e?.code === 'PGRST116') return '다른 곳에서 변경되었거나 권한이 없습니다. 새로고침 후 확인하세요.';
+  return e?.hintText || '요청을 처리하지 못했습니다. 연결 상태와 접근 권한을 확인하세요.';
+}
+function fail(hintText) {
+  throw { hintText };
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  document.body.setAttribute('aria-busy', 'true');
+  try {
+    await fn();
+  } catch (e) {
+    if (modal.open) $('dialog .error').textContent = message(e);
+    else notice(message(e));
+  } finally {
+    busy = false;
+    document.body.removeAttribute('aria-busy');
+  }
+}
+function showModal(title, html, submit, save) {
+  modal.innerHTML = `<form><h2 id="modalTitle">${title}</h2>${html}<p class="error" role="alert"></p><div class="flow"><button type="button" class="action secondary" id="cancel">취소</button><button class="action">${submit}</button></div></form>`;
+  $('#cancel').onclick = () => {
+    if (!busy) modal.close();
+  };
+  modal.oncancel = (e) => {
+    if (busy) e.preventDefault();
+  };
+  modal.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    run(async () => {
+      const ok = await save(fd);
+      modal.close();
+      await refresh(view);
+      if (ok === false) notice('목록 변경은 완료됐습니다. 이전 파일의 저장소 정리를 확인하세요.');
+    });
+  };
+  modal.showModal();
+}
+function showMenu(open) {
+  menu.classList.toggle('hidden', !open);
+  $('#nav-toggle').setAttribute('aria-expanded', String(open));
+}
+$('#nav-toggle').onclick = () => showMenu(menu.classList.contains('hidden'));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') showMenu(false);
+});
+function signIn(signedIn) {
+  const mock = `<button class="action" data-login="student">구성원으로 체험</button>
+    <button class="action secondary" data-login="manager">자료 관리 체험</button>
+    <button class="action secondary" data-login="admin">계정 관리 체험</button>`;
+  const form = `<form id="login"><label>아이디 또는 이메일<input name="identifier" class="field" autocomplete="username" required></label>
+    <label>비밀번호<input name="password" type="password" class="field" autocomplete="current-password" required></label>
+    <button class="action">로그인</button><button type="button" class="link" id="forgot">비밀번호 찾기</button></form>`;
+  content.innerHTML = `<section class="login">${icon('lock')}<h2>Members only</h2>
+    ${
+      signedIn
+        ? '<p>자료실 권한이 없습니다. 관리자에게 등록을 요청하세요.</p><button class="action" id="logout">로그아웃</button>'
+        : resourceDemo
+          ? '<p>예시 자료로 기능을 확인하세요. 실제 로그인은 진행하지 않습니다.</p>' + mock
+          : form
+    }</section>
+    <div class="heading"><h2 class="title">Public resources</h2></div>
+    <input type="hidden" id="q"><div id="rows"></div>`;
+  list();
+  if ($('#login'))
+    $('#login').onsubmit = (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      run(async () => {
+        try {
+          await backend.login(fd.get('identifier').trim(), fd.get('password'));
+        } catch {
+          fail('로그인에 실패했습니다. 아이디 또는 이메일과 비밀번호를 확인하세요.');
+        }
+        await refresh('member');
+      });
+    };
+}
+async function refresh(target) {
+  const request = ++refreshId;
+  role = null;
+  data = [];
+  users = [];
+  cat = 'All';
+  $('.intro .user')?.remove();
+  content.textContent = '자료실을 불러오는 중입니다.';
+  try {
+    const state = await backend.read();
+    if (request !== refreshId) return;
+    role = state.role;
+    const canEdit = role === 'manager' || role === 'owner';
+    view = !role
+      ? 'login'
+      : target === 'accounts' && role === 'owner'
+        ? 'accounts'
+        : target === 'manage' && canEdit
+          ? 'manage'
+          : 'member';
+    if (view === 'accounts') {
+      const accountsList = await backend.accounts();
+      if (request !== refreshId) return;
+      users = accountsList;
+    }
+    data = state.rows
+      .filter((f) => role || f.is_public)
+      .map((f) =>
+        Object.assign(f, {
+          cat: f.category,
+          desc: f.description,
+          date: f.updated_at.slice(0, 10).replaceAll('-', '.'),
+          size: sizeText(f.bytes),
+          type: f.object_name.split('.').pop().toUpperCase(),
+          scope: f.is_public ? '전체 공개' : '구성원 전용',
+        }),
+      );
+    $('.intro h1').textContent = view === 'accounts' ? 'Members' : 'Resources';
+    $('.intro p:last-of-type').textContent = {
+      member: '신입생을 위한 연구실 생활 안내와 연구 자료를 한곳에서 확인하세요.',
+      login: '연구실 계정으로 로그인하면 구성원 전용 자료를 볼 수 있습니다.',
+      manage: '자료와 공개 범위를 관리하세요. 저장한 변경 사항은 즉시 반영됩니다.',
+      accounts: '연구실 구성원을 초대하고 자료실 접근 권한을 관리하세요.',
+    }[view];
+    if (role)
+      $('.intro').insertAdjacentHTML(
+        'beforeend',
+        `<div class="user">${icon('person')} ${roleNames[role]}<button id="logout">로그아웃</button></div>`,
+      );
+    if (view === 'login') signIn(state.signedIn);
+    else if (view === 'accounts') accounts();
+    else {
+      library();
+      if (canEdit && view === 'member')
+        content.insertAdjacentHTML(
+          'afterbegin',
+          '<div class="utility"><button class="link" data-view="manage">자료 관리</button></div>',
+        );
+    }
+    window.scrollTo(0, 0);
+  } catch {
+    if (request !== refreshId) return;
+    content.innerHTML =
+      '<p role="alert">자료실에 연결할 수 없습니다. 잠시 후 다시 시도하세요.</p><button class="link" id="retry">다시 시도</button>';
+  }
+}
+async function download(id) {
+  const group = id === '-1';
+  const selected = data.filter((f) => (group ? f.in_kit : f.id === id));
+  if (!selected.length) fail('자료가 없습니다.');
+  if (group && (selected.length > 500 || selected.reduce((sum, f) => sum + f.bytes, 0) > maxKit))
+    fail('묶음이 너무 큽니다. 개별 자료를 내려받아 주세요.');
+  notice('다운로드 준비 중…');
+  const entries = [];
+  for (const f of selected) {
+    const blob = await backend.download(f);
+    if (blob.size !== f.bytes) fail('파일 크기가 변경되었습니다. 새로고침 후 다시 시도하세요.');
+    if (!extensions.includes(f.type.toLowerCase()) && !(resourceDemo && f.type === 'TXT'))
+      fail('허용되지 않은 파일입니다.');
+    const name = f.title.replace(/[^가-힣a-zA-Z0-9 _-]/gu, '_') + '.' + f.type.toLowerCase();
+    entries.push({ blob, name });
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(group ? await archive(entries) : entries[0].blob);
+  a.download = group ? 'IRAS-Starter-Kit.zip' : entries[0].name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  notice('다운로드를 요청했습니다.');
+}
+function library() {
+  const member = view === 'member',
+    kit = data.filter((f) => f.in_kit);
+  content.innerHTML = `${
+    member && kit.length
+      ? `<section class="kit" aria-labelledby="kit-heading">
+ <div class="kit-info">
+  <div class="kit-title"><h2 id="kit-heading">${icon('folder')} IRAS Starter Kit</h2>
+  <span class="meta">${kit.length}개 파일 &nbsp;·&nbsp; ${sizeText(kit.reduce((a, f) => a + f.bytes, 0))}</span></div>
+  <div class="kit-files">${kit.map((f) => `<button data-download="${f.id}" aria-label="${esc(f.title)} 다운로드" title="${esc(f.title)}">${esc(shortTitles.get(f.title) || f.title)}</button>`).join('')}</div>
+ </div>
+ <div class="kit-controls"><button id="steps" aria-expanded="false" aria-controls="guide">단계별 안내 ${icon('chevron')}</button>
+ <button class="action" data-download="-1">${icon('download')} ZIP 내려받기</button></div>
+ </section><div hidden id="guide"></div>`
+      : ''
+  }
+ <div class="heading between"><h2 class="title">${member ? 'All resources' : 'Manage resources'}</h2>
+ ${member ? '' : `<div class="flow"><button class="link" data-view="member">자료실</button>${role === 'owner' ? '<button class="action secondary" data-view="accounts">계정 관리</button>' : ''}<button class="action" id="add">${icon('plus')} 자료 등록</button></div>`}
+ </div><div class="between" style="margin-bottom:20px"><div id="pub-type-filters" class="flex flex-wrap gap-2" style="margin:0"></div>
+ <label class="search">${icon('search')}<input id="q" type="search" aria-label="자료 검색" placeholder="자료 검색"></label></div>
+ <div id="rows" aria-live="polite"></div>`;
+  if (member && !kit.length)
+    content.insertAdjacentHTML(
+      'afterbegin',
+      '<button class="link" id="steps" aria-expanded="false" aria-controls="guide">단계별 안내</button><div hidden id="guide"></div>',
+    );
+  if ($('#steps'))
+    $('#steps').onclick = () => {
+      const g = $('#guide');
+      g.hidden = !g.hidden;
+      $('#steps').setAttribute('aria-expanded', String(!g.hidden));
+      g.innerHTML =
+        '<ol class="steps">' +
+        stages
+          .map(
+            (name, i) =>
+              `<li><span>0${i + 1}</span><div><h3>${name}</h3>${
+                data
+                  .filter((f) => f.step === i + 1)
+                  .map(
+                    (f) =>
+                      `<button class="link" data-download="${f.id}">${esc(f.title)} ${icon('download')}</button>`,
+                  )
+                  .join('') || '등록된 자료가 없습니다.'
+              }</div></li>`,
+          )
+          .join('') +
+        '</ol>';
+    };
+
+  $('#q').oninput = list;
+  $('#pub-type-filters').innerHTML = categories
+    .map(
+      (c) =>
+        `<button class="filter" data-cat="${c}">${c} (${data.filter((f) => c === 'All' || f.cat === c).length})</button>`,
+    )
+    .join('');
+  list();
+}
+function list() {
+  document.querySelectorAll('[data-cat]').forEach((b) => {
+    b.toggleAttribute('data-active', b.dataset.cat === cat);
+    b.setAttribute('aria-pressed', String(b.dataset.cat === cat));
+  });
+  const q = $('#q').value.trim().toLowerCase();
+  $('#rows').innerHTML =
+    data
+      .filter(
+        (f) =>
+          (cat === 'All' || f.cat === cat) &&
+          [f.title, f.cat, f.type, f.desc].join(' ').toLowerCase().includes(q),
+      )
+      .map(
+        (f) => `<article class="row">
+ <span class="file ${f.type.toLowerCase()}">${f.type}</span>
+ <div><h3>${esc(f.title)}</h3><p class="meta">${f.cat} &nbsp;·&nbsp; ${esc(f.desc)}</p></div>
+ <span class="meta">${view === 'manage' ? f.scope : f.date}</span><span class="meta">${f.size}</span>
+ <div class="tools">${view === 'manage' ? `<button data-edit="${f.id}">수정</button><button data-delete="${f.id}">삭제</button>` : `<button class="download" data-download="${f.id}" aria-label="${esc(f.title)} 다운로드">${icon('download')} Download</button>`}</div></article>`,
+      )
+      .join('') ||
+    (data.length
+      ? '<div class="empty">조건에 맞는 자료가 없습니다.<br><button class="link" id="reset">필터와 검색어 지우기</button></div>'
+      : '<div class="empty">등록된 자료가 없습니다.</div>');
+}
+function select(name, label, values, value) {
+  return `<label>${label}<select class="field" name="${name}">${values.map((v) => `<option ${value === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`;
+}
+
+function edit(old) {
+  showModal(
+    old ? '자료 수정' : '자료 등록',
+    `
+    <label>자료명<input required maxlength="100" class="field" name="title" value="${esc(old?.title || '')}"></label>
+    <label>설명<input required maxlength="180" class="field" name="description" value="${esc(old?.description || '')}"></label>
+    ${select('category', '카테고리', categories.slice(1), old?.category)}
+    ${select('step', '안내 단계', stages, stages[(old?.step || 1) - 1])}
+    ${select('scope', '공개 범위', ['구성원 전용', '전체 공개'], old?.scope)}
+    <label><input type="checkbox" name="kit" ${old?.in_kit ? 'checked' : ''}> Starter Kit에 포함</label>
+    <label>${old ? '파일 교체 (선택)' : '파일 선택'}<input name="file" type="file" accept=".pdf,.pptx,.docx,.zip" ${old ? '' : 'required'}></label>
+    <p class="hint">PDF, PPTX, DOCX, ZIP · 최대 25 MB. ${resourceDemo ? '개인 테스트에서는 브라우저 메모리에만 보관합니다. 예시 파일만 선택하세요.' : '전체 공개 자료는 누구나 내려받을 수 있습니다.'}</p>`,
+    '저장',
+    async (fd) => {
+      const file = fd.get('file').name ? fd.get('file') : null;
+      if (
+        file &&
+        (!extensions.includes(file.name.split('.').pop().toLowerCase()) || !file.size || file.size > maxFile)
+      )
+        fail('지원하는 형식과 크기인지 확인하세요.');
+      const fields = {
+        title: fd.get('title').trim(),
+        description: fd.get('description').trim(),
+        category: fd.get('category'),
+        step: stages.indexOf(fd.get('step')) + 1,
+        is_public: fd.get('scope') === '전체 공개',
+        in_kit: fd.has('kit'),
+      };
+      if (!fields.title || !fields.description) fail('자료명과 설명을 입력하세요.');
+      if (
+        fields.in_kit &&
+        data
+          .filter((f) => f !== old && f.in_kit)
+          .reduce((sum, f) => sum + f.bytes, file?.size || old?.bytes || 0) > maxKit
+      )
+        fail('Starter Kit는 합계 64 MB까지 지원합니다.');
+      return backend.save(old, fields, file);
+    },
+  );
+}
+function accounts() {
+  content.innerHTML = `<div class="heading between"><h2 class="title">Lab members</h2>
+    <div class="flow"><button class="action secondary" data-view="manage">자료 관리</button>
+    <button class="action" id="invite">구성원 초대</button></div></div>
+    <p class="hint">배드민턴 권한은 바뀌지 않습니다. 기존 연구실 계정은 초대 없이 등록할 수 있습니다.</p>
+    <button class="link" id="register">기존 계정 등록</button>
+    <div id="rows">${users
+      .map(
+        (a, i) => `<article class="row account">
+    <h3>${esc(a.email)}</h3><span class="meta">${roleNames[a.role]}</span>
+    <span class="meta">${!a.active ? '회수됨' : a.confirmed ? '사용 중' : '초대 중'}</span>
+    <div class="tools">${a.role === 'owner' ? '' : `<button data-role="${i}">권한 설정</button><button data-revoke="${i}">${a.active ? '회수' : '복구'}</button>`}</div></article>`,
+      )
+      .join('')}</div>`;
+}
+function accountModal(invite) {
+  showModal(
+    invite ? '구성원 초대' : '기존 계정 등록',
+    `
+    <p class="hint">${resourceDemo ? '예시 계정으로 체험합니다. 메일은 보내지 않습니다.' : invite ? '초대 메일을 보내고 구성원 권한을 부여합니다.' : '해당 이메일 계정의 자료실 권한을 구성원으로 설정합니다.'}</p>
+    <label>이메일<input class="field" type="email" name="email" required ${resourceDemo ? 'value="new@example.org" readonly' : ''}></label>`,
+    invite ? '초대' : '등록',
+    (fd) => (invite ? backend.invite(fd.get('email')) : backend.setAccount(fd.get('email'), 'member', true)),
+  );
+}
+document.addEventListener('click', (e) => {
+  const button = e.target.closest('button');
+  if (!button || button.closest('dialog') || busy) return;
+  const d = button.dataset;
+  const file = data.find((f) => f.id === (d.edit || d.delete));
+  if (d.view) run(() => refresh(d.view));
+  else if (d.login)
+    run(async () => {
+      await backend.login(d.login);
+      await refresh('member');
+    });
+  else if (d.cat) {
+    cat = d.cat;
+    list();
+  } else if (d.download) run(() => download(d.download));
+  else if (button.id === 'reset') {
+    cat = 'All';
+    $('#q').value = '';
+    list();
+    $('#q').focus();
+  } else if (button.id === 'logout')
+    run(async () => {
+      await backend.logout();
+      await refresh('login');
+    });
+  else if (button.id === 'forgot')
+    showModal(
+      '비밀번호 찾기',
+      '<label>등록 이메일<input class="field" name="email" type="email" required></label>',
+      '안내 요청',
+      async (fd) => {
+        await backend.recover(fd.get('email'));
+        notice('등록된 계정이라면 이메일을 확인하세요.');
+      },
+    );
+  else if (button.id === 'retry') location.reload();
+  else if (button.id === 'add') edit();
+  else if (button.id === 'invite' || button.id === 'register') accountModal(button.id === 'invite');
+  else if (d.edit) edit(file);
+  else if (d.delete)
+    showModal('자료 삭제', `<p>${esc(file.title)} 자료와 파일을 삭제할까요?</p>`, '삭제', () =>
+      backend.remove(file),
+    );
+  else if (d.role) {
+    const a = users[d.role];
+    showModal(
+      '권한 설정',
+      `<p>${esc(a.email)}</p>${select('role', '자료실 권한', ['구성원', '자료실 관리자'], roleNames[a.role])}`,
+      '적용',
+      (fd) => backend.setAccount(a.email, fd.get('role') === '구성원' ? 'member' : 'manager', a.active),
+    );
+  } else if (d.revoke) {
+    const a = users[d.revoke];
+    showModal('자료실 접근 권한 ' + button.textContent, `<p>${esc(a.email)}</p>`, button.textContent, () =>
+      backend.setAccount(a.email, a.role, !a.active),
+    );
+  }
+});
+$('#demo').hidden = !resourceDemo;
+run(async () => {
+  try {
+    backend = await resourceBackend();
+    backend.observe?.(() => {
+      modal.close();
+      refresh('login');
+    });
+    await refresh('member');
+    if (backend.reset)
+      showModal(
+        '새 비밀번호 설정',
+        '<label>비밀번호<input type="password" name="password" autocomplete="new-password" minlength="10" required class="field"></label>',
+        '저장',
+        (fd) => backend.password(fd.get('password')),
+      );
+  } catch {
+    content.textContent = '자료실을 사용할 수 없습니다. 공식 HTTPS 주소와 서비스 설정을 확인하세요.';
+  }
+});

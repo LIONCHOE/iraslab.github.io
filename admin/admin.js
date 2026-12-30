@@ -607,6 +607,65 @@
       stage(); $('#form-area').hidden = true; selected = null; pending = null; formDirty = false;
     } catch (e) { doc = parse(backup); drafts.get(paths[page]).doc = doc; render(); status(e.message, true); }
   }
+  // Keep untouched exported markup byte-for-byte when staging only the two links.
+  const navSnapshots = new WeakMap();
+  function exportDraft(state) {
+    if (state.raw) return state.text;
+    const original = navSnapshots.get(state.doc);
+    const current = serialize(state.doc);
+    return original && original.initial === current ? original.patched : current;
+  }
+  function resourceLinks(source) {
+    const header = source.match(/<header\b[^>]*>[\s\S]*?<\/header>/i)?.[0];
+    if (!header) throw Error('헤더를 찾을 수 없습니다.');
+    const count = (header.match(/href="\/resources\/?"/g)||[]).length;
+    if (count === 2) return source;
+    if (count) throw Error('Resources 메뉴를 확인하세요.');
+    const contact = /<li[^>]*>\s*<a [^>]*href="\/contact"[^>]*>\s*Contact\s*<\/a>\s*<\/li>/g;
+    if ((header.match(contact)||[]).length !== 2) throw Error('Contact 메뉴 구성이 다릅니다.');
+    let index = 0;
+    const next = header.replace(contact, entry => {
+      const classes = index++ ? 'block text-base' : 'text-sm';
+      return '<li><a class="' + classes + ' rounded-md px-3 py-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-primary-700" href="/resources/">Resources</a></li>' + entry;
+    });
+    return source.replace(header, () => next);
+  }
+  $('#stage-resources').onclick = async () => {
+    if (busy || formDirty || dirtyDrafts().length) return status('기존 입력과 초안을 먼저 처리하세요.', true);
+    if (REPO !== 'iraslab/iraslab.github.io' || BRANCH !== 'main') {
+      return status('개인 테스트는 배포본에서만 Resources 메뉴가 표시됩니다. 콘텐츠 원본은 그대로 유지합니다.');
+    }
+    if (!confirm('모든 공통 헤더에 Resources 메뉴를 추가하는 초안을 만들까요? 게시 전 자료실 설정을 확인하세요.')) return;
+    setBusy(true);
+    try {
+      const base = await head();
+      const listing = await api('/repos/' + REPO + '/git/trees/' + base + '?recursive=1');
+      if (listing.truncated || !listing.tree.some(e => e.path === 'resources/index.html')) throw Error('자료실 배포 파일을 먼저 확인하세요.');
+      const targets = listing.tree.filter(e => e.type === 'blob' &&
+        /^(?:(?:people(?:\/[a-z0-9-]+)?|research|publications|projects|figures|news|lab-life|contact)\/)?index\.html$/.test(e.path));
+      const pendingLinks = [];
+      for (const [i,entry] of targets.entries()) {
+        status('메뉴 검사 중 ' + (i+1) + '/' + targets.length);
+        const state = await getDraft(entry.path, base);
+        if (state.sha !== entry.sha) throw Error('최신 파일로 다시 연결하세요.');
+        const patched = resourceLinks(state.source);
+        if (patched !== state.source) pendingLinks.push({state,patched});
+      }
+      for (const {state,patched} of pendingLinks) {
+        state.doc = parse(patched);
+        navSnapshots.set(state.doc,{initial:serialize(state.doc),patched});
+        state.dirty = true;
+      }
+      if (pendingLinks.length) {
+        operationCount++;
+        doc = drafts.get(paths[page]).doc;
+        render();
+        updateDraftStatus();
+      }
+      status('Resources 메뉴 초안 ' + pendingLinks.length + '개 페이지. 게시 전 변경사항을 확인하세요.');
+    } catch (error) { status(error.message, true); }
+    finally { setBusy(false); }
+  };
   async function getDraft(path, ref = BRANCH, allowMissing = false) {
     if (drafts.has(path)) return drafts.get(path);
     let r;
@@ -658,7 +717,7 @@
       const conflicts = current.filter(x => x.expected !== x.actual).map(x => x.path);
       if (conflicts.length) throw Error(`다른 곳에서 수정된 파일이 있습니다: ${conflicts.join(', ')}. 임시 수정은 유지했습니다. 수정 내용을 따로 보관한 뒤 변경사항 취소 → 연결 해제 → 다시 연결해 최신 파일에서 반영하세요.`);
       const parent = await api(`/repos/${REPO}/git/commits/${baseHead}`);
-      const snapshots = new Map(entries.map(([path, state]) => [path, state.raw ? state.text : serialize(state.doc)]));
+      const snapshots = new Map(entries.map(([path, state]) => [path, exportDraft(state)]));
       const tree = [...snapshots].map(([path, content]) => ({path, mode:'100644', type:'blob', content}));
       for (const [path, hash] of copies) {
         if ([...snapshots.values()].some(html => html.includes(path))) {

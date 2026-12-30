@@ -36,6 +36,9 @@ def allowed(name):
     p = PurePosixPath(name)
     if p.is_absolute() or any(x in {'.', '..'} for x in p.parts):
         return False
+    if name in {'resources/index.html', 'resources/resources.css', 'resources/resources.js',
+                'resources/library.js', 'resources/demo.js'}:
+        return True
     if name in ROOT_FILES or name in ADMIN:
         return True
     if name in {'badminton/live-config.js','badminton/live.css','badminton/live.js','badminton/vendor/supabase-2.119.2.js','badminton/vendor/supabase-LICENSE.txt','badminton/vendor/qrcode-2.0.4.js'}:
@@ -123,7 +126,21 @@ def transform(name, data):
     if name in ADMIN or name == 'visitor-counter.js':
         return data
     if name.endswith('.html'):
-        return HTMLPaths(data.decode('utf-8')).transformed().encode('utf-8')
+        html = data.decode('utf-8')
+        # Only add the two menu entries to the disposable Pages artifact.
+        if (name == 'index.html' or name.split('/')[0] in PAGES) and name.endswith('index.html'):
+            header = re.search(r'<header\b[^>]*>[\s\S]*?</header>', html)
+            if header and 'href="/resources/' not in header[0]:
+                pattern = r'<li[^>]*>\s*<a [^>]*href="/contact"[^>]*>\s*Contact\s*</a>\s*</li>'
+                links = list(re.finditer(pattern, header[0]))
+                if len(links) != 2:
+                    raise ValueError('메뉴 구조 확인 필요: ' + name)
+                for index in (1, 0):
+                    size = 'block text-base' if index else 'text-sm'
+                    link = f'<li><a class="{size} rounded-md px-3 py-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-primary-700" href="/resources/">Resources</a></li>'
+                    offset = header.start() + links[index].start()
+                    html = html[:offset] + link + html[offset:]
+        return HTMLPaths(html).transformed().encode('utf-8')
     if name.endswith('.css'):
         return css(data.decode('utf-8')).encode('utf-8')
     return data

@@ -112,3 +112,7 @@
 .media-row small{color:#146658}
 #media-open{margin:0 0 14px}
 @media(max-width:650px){.media-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.media-row{grid-template-columns:20px 68px minmax(0,1fr);gap:8px}.media-row img{height:68px}#media .toolbar button{width:auto;flex:1}#media-count{width:100%}}
+
+.resource-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0;color:#475569;font-size:14px}
+.resource-tools a{font-weight:600;color:#9e004b}
+.resource-tools button{background:#fff;border:1px solid #cbd5e1;color:#243750}
