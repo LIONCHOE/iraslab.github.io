@@ -6,8 +6,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
   const managing = () => view === 'eqadmin' && (role === 'owner' || role === 'manager');
   const data = [];
   let next = 14;
-  const rooms = ['RF 측정실', '신호 계측실', '레이더 실험실'];
-  const spots = ['측정대 A', '측정대 B', '측정대 C', '측정대 D'];
+  const rooms = ['LG연구동 004호', 'LG연구동 100호', 'LG연구동 310호', '체인지업그라운드'];
   const groups = ['RF', 'Measurement', 'Radar', 'Power'];
   const ownership = ['보유', '미보유'];
   const peopleEq = ['김민준', '박서연', '이도윤', '정지우'];
@@ -27,7 +26,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       0,
       0,
       0,
-      0,
       '2포트 S-파라미터 측정',
       '안테나와 필터의 반사·전송 특성 확인',
       '사용한 교정 키트와 케이블을 기록해 주세요.',
@@ -36,7 +34,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       'Vector Signal Generator',
       'Keysight N5172B',
       0,
-      3,
       0,
       1,
       '벡터 변조 신호 생성',
@@ -47,7 +44,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       'Signal Analyzer',
       'Keysight N9020B',
       1,
-      2,
       1,
       1,
       '주파수 스펙트럼 분석',
@@ -59,7 +55,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       'Keysight DSOX1204G',
       1,
       1,
-      1,
       2,
       '4채널 파형 관찰',
       '실험 회로의 시간 영역 파형 확인',
@@ -69,7 +64,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       'mmWave Radar Board',
       'Texas Instruments mmWave',
       2,
-      0,
       2,
       3,
       '밀리미터파 레이더 평가 보드',
@@ -79,20 +73,18 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     [
       'DC Power Supply',
       'Keysight E36311A',
-      2,
       3,
       3,
       2,
       '3채널 직류 전원',
       '실험 장치용 전원 공급',
-      '전용 케이블은 측정대 서랍에 보관합니다.',
+      '사용 후 전용 케이블을 제자리에 보관하세요.',
     ],
-  ].map(([title, model, r, s, g, who, spec, use, note], i) => ({
+  ].map(([title, model, r, g, who, spec, use, note], i) => ({
     id: i + 1,
     title,
     model,
     r,
-    s,
     g,
     who: peopleEq[who],
     email: sampleMail[who],
@@ -123,7 +115,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
   const eqNo = (i) => String(i).padStart(2, '0');
   const heldText = (e) => ownership[e.held ? 0 : 1];
   const eqHeld = (e) => `<span class="eq-held" data-held="${e.held}">${heldText(e)}</span>`;
-  const eqLoc = (e) => (e.held ? rooms[e.r] + ' ' + (301 + e.r) + '호 · ' + spots[e.s] : '—');
+  const eqLoc = (e) => (e.held ? rooms[e.r] : '—');
   const eqPhoto = (e) => e.image || eqAssets[e.photo]?.uri;
   const eqImage = (e) =>
     eqPhoto(e)
@@ -342,7 +334,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
             (e) => `<article class="eq-row ${admin ? 'manage' : ''}">
  <span class="eq-id">${eqNo(e.id)}</span><button data-detail="${e.id}">${eqImage(e)}</button>
  <button class="eq-name" data-detail="${e.id}"><h3>${esc(e.title)}</h3><p>${esc(e.model)}</p></button>
- <div class="eq-location">${e.held ? `${rooms[e.r]}<small>${301 + e.r}호 · ${spots[e.s]}</small>` : '—'}</div>
+ <div class="eq-location">${eqLoc(e)}</div>
  ${eqOwner(e)}${eqHeld(e)}${admin ? manualLink(e) : fileToggle(e)}
  </article>${admin ? '' : `<section hidden class="file-panel" id="files-${e.id}" aria-label="${esc(e.model)} 다운로드 자료"></section>`}`,
           )
@@ -390,10 +382,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       `<label>${title}<input class="field" name="${key}" maxlength="${required ? 52 : 120}" ${required ? 'required' : ''} value="${esc(e?.[key] || '')}"></label>`;
     const choice = (key, title, values, index) =>
       `<label>${title}<select class="field" name="${key}">${values.map((v, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
-    const empty = rooms
-      .flatMap((room, r) => spots.map((spot, s) => ({ r, s })))
-      .find((p) => !items.some((it) => it.held && it.r === p.r && it.s === p.s));
-    const start = e || empty || { r: 0, s: 0 };
     let image = e?.image;
     let reading = false,
       checking = false,
@@ -411,12 +399,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
    .join('')}</datalist>
  <div class="pair">${input('title', '장비명', true)}${input('model', '제조사 / 모델명', true)}</div>
  ${choice('g', '분류', groups, e?.g)}
- <div class="pair" id="eq-location-fields">${choice(
-   'r',
-   '위치',
-   rooms.map((room, r) => 301 + r + '호 ' + room),
-   start.r,
- )}${choice('s', '측정대', spots, start.s)}</div>
+ <div id="eq-location-fields">${choice('r', '위치', rooms, e?.r ?? 0)}</div>
  <label>장비 사진 (선택)<input id="eq-photo" type="file" class="field" accept="image/jpeg,image/png,image/webp"></label>
  <div class="pdf-field">
  <label>장비 설명서 연결<select name="manual" class="field"><option value="-1">미등록</option>${data
@@ -440,11 +423,10 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         if (!managing()) return false;
         const edited = Object.fromEntries(fd);
         edited.held = edited.held === '0';
-        for (const key of ['g', 'r', 's', 'manual']) edited[key] = Number(edited[key]);
+        for (const key of ['g', 'r', 'manual']) edited[key] = Number(edited[key]);
         for (const key of ['title', 'who', 'model'])
           if (!edited[key].trim()) return fail('장비명, 모델명, 담당자를 입력하세요.');
-        if (edited.held && items.some((v) => v !== e && v.held && v.r === edited.r && v.s === edited.s))
-          return fail('해당 측정대에는 이미 장비가 있습니다. 다른 위치를 선택하세요.');
+        if (!rooms[edited.r]) return fail('위치를 선택하세요.');
         if (manualPdf) {
           edited.manual = next++;
           const t = new Date();
