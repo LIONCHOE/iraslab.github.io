@@ -148,22 +148,53 @@ const documentRules = (() => {
       .replace(/^키사이트/, 'KEYSIGHT')
       .replace(/^텍사스\s*인스트루먼트/, 'TEXAS INSTRUMENTS')
       .replace(/^R\s*&\s*S(?=\s|[\/:-])/, 'ROHDE & SCHWARZ')
-      .replace(/^ADI(?=\s)/, 'ANALOG DEVICES');
+      .replace(/^ADI(?=\s)/, 'ANALOG DEVICES')
+      .replace(/^아두이노/, 'ARDUINO')
+      .replace(/^라즈베리\s*파이/, 'RASPBERRY PI')
+      .replace(/^텍트로닉스/, 'TEKTRONIX')
+      .replace(/^리골/, 'RIGOL')
+      .replace(/^플루크/, 'FLUKE')
+      .replace(/^(?:ARDUINO[ _-]*)?UNO[ _-]*R(?:EV)?[ _-]*3$/, 'ARDUINO UNO REV3');
   }
   const modelKey = (text) => canonical(text).replace(/[\s_\/-]+/g, '');
   function equipmentKey(text) {
     const { maker, code } = lookup(text);
     return code ? modelKey(maker + ' ' + code) : modelKey(text);
   }
-  function lookup(text, filename = false) {
-    if (!filename) {
-      const key = modelKey(text);
-      const known = catalog.find(
-        (c) =>
-          modelKey(c.maker + ' ' + c.code) === key || (/[a-z]/i.test(c.code) && modelKey(c.code) === key),
+  function matchesModel(text, term) {
+    const key = equipmentKey(term);
+    return !!key && equipmentKey(text).includes(key);
+  }
+  function fileProduct(text) {
+    const words = canonical(text.replace(/[_-]+/g, ' '))
+      .replace(/[^A-Z0-9가-힣]+/g, ' ')
+      .trim();
+    const contains = (s) =>
+      (' ' + words + ' ').includes(
+        ' ' +
+          normalized(s)
+            .replace(/[^A-Z0-9가-힣]+/g, ' ')
+            .trim() +
+          ' ',
       );
-      if (known) return known;
-    }
+    const makers = [...domains.keys()].filter((name) => contains(name));
+    if (contains('TI') && !makers.includes(ti)) makers.push(ti);
+    if (contains('R S') && !makers.includes('Rohde & Schwarz')) makers.push('Rohde & Schwarz');
+    if (contains('ADI') && !makers.includes('Analog Devices')) makers.push('Analog Devices');
+    const hits = catalog.filter((item) => /[A-Z]/i.test(item.code) && contains(item.code));
+    if (hits.length === 1 && (!makers.length || (makers.length === 1 && hits[0].maker === makers[0])))
+      return hits[0];
+    if (makers.length || hits.length)
+      return { maker: makers.length === 1 ? makers[0] : '', restricted: true };
+    return {};
+  }
+  function lookup(text, filename = false) {
+    if (filename) return fileProduct(text);
+    const key = modelKey(text);
+    const known = catalog.find(
+      (c) => modelKey(c.maker + ' ' + c.code) === key || (/[a-z]/i.test(c.code) && modelKey(c.code) === key),
+    );
+    if (known) return known;
     const input = normalized(text).replaceAll('_', ' ');
     const makers = [];
     if (/\bKEYSIGHT(?![A-Z])|키사이트/.test(input)) makers.push(ks);
@@ -180,8 +211,7 @@ const documentRules = (() => {
       const compact = input.replace(/[\s_/()-]/g, '');
       const brands =
         match.maker === ks ? ['KEYSIGHT', '키사이트'] : ['TI', 'TEXASINSTRUMENTS', '텍사스인스트루먼트'];
-      if (filename || compact === match.code || brands.some((name) => compact === name + match.code))
-        return match;
+      if (compact === match.code || brands.some((name) => compact === name + match.code)) return match;
     }
     if (!maker) return {};
     const family = maker === ti && /^(TI|TEXAS\s*INSTRUMENTS)\s+MMWAVE$/.test(input.trim());
@@ -234,7 +264,7 @@ const documentRules = (() => {
     const entry = lookup(name, true);
     const sheet = /DATASHEET|SPECSHEET|데이터시트|데이타시트|사양서/.test(compact);
     const manual = /MANUAL|USERGUIDE|설명서|매뉴얼|사용자가이드/.test(compact);
-    if (sheet || entry.maker) {
+    if (sheet || entry.maker || entry.restricted) {
       const kind = sheet ? '데이터시트' : manual ? '제조사 설명서' : '제조사 자료';
       return { blocked: true, entry, message: kind + '로 추정됩니다. 파일 대신 제조사 링크를 이용하세요.' };
     }
@@ -443,7 +473,8 @@ const documentRules = (() => {
     const same = (item) => item?.maker === device.maker && normalized(item.code) === normalized(device.code);
     const known = lookup(device.maker + ' ' + device.code);
     const manufacturer = manufacturerExample(device);
-    const fallback = examples.find(same);
+    const fallback = examples.find((item) => item.maker === device.maker &&
+      equipmentKey(item.maker + ' ' + item.code) === equipmentKey(device.maker + ' ' + device.code));
     let value,
       failed = false;
     if (localSearch) {
@@ -501,6 +532,7 @@ const documentRules = (() => {
     catalog,
     lookup,
     equipmentKey,
+    matchesModel,
     officialUrl,
     links,
     classify,

@@ -139,6 +139,17 @@
   border-top: 1px solid var(--line);
   color: #536980;
 }
+#eq-access:not([hidden]),
+#eq-saving:not([hidden]) {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eef5fb;
+  color: #234c70;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#eq-conflict,
 #eq-duplicate {
   width: min(438px, 94vw);
   padding: clamp(18px, 5vw, 28px);
@@ -146,10 +157,12 @@
   overflow-wrap: anywhere;
   box-shadow: 0 18px 56px #0c29442b;
 }
+#eq-conflict h2,
 #eq-duplicate h2 {
   margin-bottom: 6px;
   font: 650 20px/1.4 var(--font-sans);
 }
+#eq-conflict p,
 #eq-duplicate-summary {
   font-size: 14px;
   line-height: 1.55;
@@ -189,6 +202,14 @@
 .eq-confirm-actions button {
   min-height: 42px;
   justify-content: center;
+}
+#eq-conflict .eq-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+#eq-conflict button {
+  flex: 1 1 136px;
+  padding-inline: 8px;
 }
 .eq-confirm-actions [data-cancel-add] {
   margin-left: auto;

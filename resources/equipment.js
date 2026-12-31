@@ -84,6 +84,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     id: i + 1,
     title,
     model,
+    alias: exampleNames[i],
     r,
     g,
     who: peopleEq[who],
@@ -103,6 +104,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     });
     return {
       id: e.manual,
+      minimum: e.minimum,
       title: exampleNames[i] + ' 사용 설명서 (예시)',
       cat: 'Manuals',
       type: 'PDF',
@@ -114,6 +116,11 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     };
   });
   data.push(...eqManuals);
+  // A link to a second device must never lower a document's original access level.
+  const manualFor = (e) =>
+    backend.canRead(e)
+      ? data.find((file) => file.id === e.manual && file.pdf && backend.canRead(file))
+      : undefined;
   const eqNo = (i) => String(i).padStart(2, '0');
   const heldText = (e) => ownership[e.held ? 0 : 1];
   const quantity = (e) => (e.held ? (e.quantity ?? 1) : 0);
@@ -124,6 +131,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     catalog,
     lookup,
     equipmentKey,
+    matchesModel,
     links,
     officialUrl,
     classify,
@@ -185,7 +193,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     drawEquipment();
   }
   function manualLink(e, detail = false) {
-    const f = data.find((x) => x.id === e.manual && x.pdf);
+    const f = manualFor(e);
     const button = f
       ? `<button type="button" class="manual-save" data-manual="${f.id}" aria-label="${esc(e.title)} 설명서 PDF 내려받기">${icon('download')} PDF 받기</button>`
       : '<span class="meta">설명서 미등록</span>';
@@ -199,7 +207,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
   }
 
   function equipmentFiles(e) {
-    const manual = data.find((f) => f.id === e.manual && f.pdf);
+    const manual = manualFor(e);
     const info = [
       'IRAS 장비 정보표 (예시)',
       e.title,
@@ -258,7 +266,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
   function fileToggle(e) {
-    const count = data.some((f) => f.id === e.manual) ? 3 : 2;
+    const count = manualFor(e) ? 3 : 2;
     return `<div class="pdf-slot"><button type="button" class="file-toggle" data-files="${e.id}" aria-expanded="false" aria-controls="files-${e.id}" aria-label="${esc(e.model)} 다운로드 자료 ${count}개">다운로드 <span>${count}개</span>${icon('chevron')}</button></div>`;
   }
   function previewManual(file, e) {
@@ -274,7 +282,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
   </div><div class="reader-body">${sample ? `<img src="data:image/png;base64,${sample}" alt="${esc(file.label)} 미리보기">` : `<iframe title="PDF 미리보기" src="${url}#view=FitH"></iframe>`}</div>`;
     viewer.querySelector('[data-reader-close]').onclick = () => viewer.close();
     viewer.querySelector('[data-reader-save]').onclick = () => {
-      if (backend.canRead(e)) saveResource(file.name, file.blob);
+      if (manualFor(e)?.pdf === file.blob) saveResource(file.name, file.blob);
     };
     viewer.onclose = () => {
       viewer.remove();
@@ -356,10 +364,11 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         (groupEq < 0 || groupEq === e.g) &&
         (!val('#eq-room') || (e.held && e.r === +val('#eq-room'))) &&
         (!val('#eq-owner') || e.who === val('#eq-owner')) &&
-        [e.title, e.model, eqLoc(e), e.who, eqNo(e.id), exampleNames[e.id - 1] || '', heldText(e)]
-          .join(' ')
-          .toLowerCase()
-          .includes(term),
+        (matchesModel(e.model, term) ||
+          [e.title, e.model, eqLoc(e), e.who, eqNo(e.id), e.alias || '', heldText(e)]
+            .join(' ')
+            .toLowerCase()
+            .includes(term)),
     );
     document
       .querySelectorAll('[data-group-eq]')
@@ -418,6 +427,11 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     );
   }
   function eqEdit(e) {
+    const originalKey = equipmentKey(e?.model || '');
+    let photoChanged = false,
+      linkChanged = false,
+      manualChanged = false;
+    let queued = false;
     const input = (key, title, required = false) =>
       `<label>${title}<input class="field" name="${key}" maxlength="${required ? 52 : 120}" ${required ? 'required' : ''} value="${esc(e?.[key] || '')}"></label>`;
     const choice = (key, title, values, index) =>
@@ -459,12 +473,17 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
  <div class="pdf-field">
  <label>장비 설명서 연결<select name="manual" class="field"><option value="-1">미등록</option>${data
    .filter((f) => f.pdf)
-   .map((f) => `<option value="${f.id}" ${e?.manual === f.id ? 'selected' : ''}>${esc(f.title)}</option>`)
+   .map(
+     (f) =>
+       `<option value="${f.id}" ${e?.manual === f.id ? 'selected' : ''}>${esc(f.title)} · ${esc(f.minimum)}</option>`,
+   )
    .join('')}</select></label>
+ <p id="eq-access" class="hint" aria-live="polite"></p>
  <label>새 PDF 등록 또는 교체<input id="manual-file" type="file" class="field" accept=".pdf,application/pdf"></label>
- <p class="hint">설명서는 장비의 열람 등급을 따릅니다. 재배포가 금지된 데이터시트는 올리지 마세요. 예시 PDF만 선택하세요. 최대 25 MB입니다.</p>
+ <p class="hint">새 설명서는 등록 시 장비 등급을 유지합니다. 장비와 설명서 양쪽의 열람 권한이 필요합니다. 재배포가 금지된 데이터시트는 올리지 마세요. 예시 PDF만 선택하세요. 최대 25 MB입니다.</p>
  </div>
  ${input('spec', '주요 사양')}${input('use', '용도')}${input('note', '이용 시 주의사항')}
+ <p id="eq-saving" role="status" hidden>제품 조회가 끝나면 자동으로 저장합니다.</p>
  <p class="fail" role="alert"></p>`,
       '저장',
       (fd) => {
@@ -474,12 +493,16 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           f.scrollIntoView({ block: 'nearest' });
           return false;
         };
+        if (queued) return false;
         if (reading || checking) return fail('파일을 확인하는 중입니다.');
         if (!managing()) return false;
         const edited = Object.fromEntries(fd);
         edited.held = edited.held === '0';
         edited.quantity = edited.held ? Number(edited.quantity) : 0;
-        if (edited.held && (!Number.isSafeInteger(edited.quantity) || edited.quantity < 1))
+        if (
+          edited.held &&
+          (!/^\d+$/.test(fd.get('quantity')) || !Number.isSafeInteger(edited.quantity) || edited.quantity < 1)
+        )
           return fail('보유 수량은 1 이상의 정수로 입력하세요.');
         for (const key of ['g', 'r', 'manual']) edited[key] = Number(edited[key]);
         for (const key of ['title', 'who', 'model'])
@@ -487,20 +510,23 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         if (!minLevels.includes(edited.minimum)) return fail('열람 등급을 선택하세요.');
         if (!rooms[edited.r]) return fail('위치를 선택하세요.');
         edited.model = edited.model.trim();
-        const duplicate = duplicates().find(sameLocation);
+        const duplicate = duplicates().find(conflicts);
+        if (duplicate && (e || !edited.held || !duplicate.held)) {
+          confirmConflict(duplicate);
+          return false;
+        }
+        if (!Number.isSafeInteger(total(items.filter((row) => row !== e)) + edited.quantity))
+          return fail('전체 장비 수량이 너무 큽니다. 입력한 수량을 확인하세요.');
         if (duplicate) {
-          // Editing a different record must not silently copy units from its original location.
-          if (e || !edited.held) {
-            existing.scrollIntoView({ block: 'center' });
-            existing.querySelector('button[data-same]')?.focus({ preventScroll: true });
-            return false;
-          }
-          if (!Number.isSafeInteger(quantity(duplicate) + edited.quantity))
-            return fail('추가 후 수량이 너무 큽니다. 입력한 수량을 확인하세요.');
           confirmAddition(duplicate, edited.quantity);
           return false;
         }
-        if (pending) return fail('제품 조회가 끝나면 저장해 주세요.');
+        if (pending) {
+          queued = true;
+          saving.hidden = false;
+          modal.querySelector('.fail').textContent = '';
+          return false;
+        }
         if (edited.external) {
           edited.external = officialUrl(
             edited.external,
@@ -520,6 +546,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           ].join('.');
           data.unshift({
             id: edited.manual,
+            minimum: edited.minimum,
             title: manualPdf.name.replace(/\.pdf$/i, ''),
             cat: 'Manuals',
             type: 'PDF',
@@ -531,6 +558,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           });
         }
         const value = { ...edited, who: edited.who.trim(), image, match: found };
+        if (e && (e.title !== edited.title || originalKey !== equipmentKey(edited.model))) value.alias = '';
         if (e) Object.assign(e, value);
         else items.push({ ...value, id: nextEq++ });
 
@@ -538,6 +566,14 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         notice('장비 정보를 체험 화면에 반영했습니다.');
       },
     );
+    const form = modal.querySelector('form');
+    const saving = form.querySelector('#eq-saving');
+    const cancelQueue = () => {
+      queued = false;
+      saving.hidden = true;
+    };
+    form.addEventListener('input', cancelQueue, true);
+    form.addEventListener('change', cancelQueue);
     const held = $('dialog [name=held]');
     const count = $('dialog [name=quantity]');
     const room = $('dialog [name=r]');
@@ -556,50 +592,98 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     room.onchange = showDuplicates;
     const who = $('dialog [name=who]'),
       email = $('dialog [name=email]');
-    let autoEmail = email.value;
+    let lastWho = who.value.trim();
     who.oninput = () => {
-      if (email.value !== autoEmail) return;
-      const contact = items.find((it) => it.who === who.value.trim() && it.email);
-      autoEmail = email.value = contact?.email || '';
+      const name = who.value.trim();
+      if (name === lastWho) return;
+      lastWho = name;
+      const addresses = new Set(items.filter((it) => it.who === name && it.email).map((it) => it.email));
+      email.value = addresses.size === 1 ? [...addresses][0] : '';
     };
     const picker = $('#manual-file');
     const menu = $('dialog [name=manual]');
     const model = $('dialog [name=model]');
+    const minimum = form.elements.minimum;
+    const access = form.querySelector('#eq-access');
+    function showAccess() {
+      const level = data.find((file) => file.id === Number(menu.value))?.minimum;
+      const restricted = !manualPdf && minLevels.indexOf(level) > minLevels.indexOf(minimum.value);
+      access.hidden = !restricted;
+      access.textContent = restricted
+        ? `설명서는 ${level}만 볼 수 있습니다. 장비 열람 등급을 낮춰도 유지됩니다.`
+        : '';
+    }
+    menu.onchange = () => {
+      manualChanged = true;
+      showAccess();
+    };
+    minimum.onchange = showAccess;
+    showAccess();
     function duplicates() {
       const key = equipmentKey(model.value);
       return key && managing()
         ? readableItems().filter((item) => item !== e && equipmentKey(item.model) === key)
         : [];
     }
-    function sameLocation(item) {
-      return item.held ? held.value === '0' && item.r === Number(room.value) : held.value === '1';
+    function conflicts(item) {
+      return !item.held || held.value === '1' || item.r === Number(room.value);
     }
     function showDuplicates() {
       const rows = duplicates();
       existing.hidden = !rows.length;
       if (!rows.length) return existing.replaceChildren();
-      const conflict = rows.some(sameLocation);
+      const blocked = rows.find(conflicts);
+      const sameRoom = blocked?.held && held.value === '0';
+      let message = '선택한 위치에 별도로 등록할 수 있습니다.';
+      if (blocked && !sameRoom)
+        message = blocked.held
+          ? '보유 중인 모델은 미보유로 따로 등록할 수 없습니다.'
+          : '기존 미보유 장비를 수정해 보유 상태를 변경하세요.';
+      if (sameRoom)
+        message = e
+          ? '같은 위치에 이미 등록되어 있습니다. 다른 위치를 선택하세요.'
+          : '저장하면 이 위치에 추가할 수량을 확인합니다.';
       existing.innerHTML = `<strong>이미 등록된 장비입니다 · 총 ${total(rows)}대</strong>
         ${rows
           .map(
             (
               item,
             ) => `<div><span>${item.held ? eqLoc(item) : '미보유'} · ${esc(item.who)} · ${quantity(item)}대</span>
-          <button type="button" data-existing="${item.id}" ${sameLocation(item) ? 'data-same' : ''}>기존 장비 수정</button></div>`,
+        <button type="button" data-existing="${item.id}">기존 장비 수정</button></div>`,
           )
           .join('')}
-        <p>${
-          conflict
-            ? held.value === '1'
-              ? '미보유 항목이 있습니다. 기존 장비를 수정하세요.'
-              : e
-                ? '같은 위치에 이미 등록된 장비가 있습니다. 다른 위치를 선택하세요.'
-                : '저장을 누르면 이 위치에 추가할 수량을 확인합니다.'
-            : held.value === '1'
-              ? '미보유 항목으로 별도 등록됩니다.'
-              : '선택한 위치에 별도로 등록할 수 있습니다.'
+        <p>${message}</p>
+        ${sameRoom ? '<button type="button" data-choose-room>다른 위치 선택</button>' : ''}`;
+    }
+    function confirmConflict(item) {
+      const sameRoom = item.held && held.value === '0';
+      const dialog = document.createElement('dialog');
+      dialog.id = 'eq-conflict';
+      dialog.setAttribute('aria-labelledby', 'eq-conflict-title');
+      dialog.innerHTML = `<h2 id="eq-conflict-title">${sameRoom ? '같은 위치에 이미 등록된 장비입니다' : '보유 상태를 확인하세요'}</h2>
+        <p>${esc(item.model)} · ${item.held ? eqLoc(item) : '미보유'} · ${quantity(item)}대</p>
+        <p class="hint">${
+          sameRoom
+            ? '수량과 위치는 변경되지 않았습니다. 다른 위치를 선택하거나 기존 장비를 확인하세요.'
+            : item.held
+              ? '다른 보유 항목이 남아 있어 미보유로 저장할 수 없습니다. 기존 장비의 위치와 수량을 확인하세요.'
+              : '미보유로 등록된 항목이 있습니다. 해당 항목에서 보유 여부와 위치를 수정하세요.'
         }</p>
-        ${conflict && held.value === '0' ? '<button type="button" data-choose-room>다른 위치 선택</button>' : ''}`;
+        <div class="eq-confirm-actions">
+          <button class="action" type="button" data-return autofocus>${sameRoom ? '위치 다시 선택' : '입력으로 돌아가기'}</button>
+          <button class="action secondary" type="button" data-open-existing>기존 장비 수정</button>
+        </div>`;
+      document.body.append(dialog);
+      dialog.onclose = () => dialog.remove();
+      dialog.onclick = (event) => {
+        const button = event.target.closest('button');
+        if (!button || !dialog.open) return;
+        dialog.close();
+        if (!modal.open || !model.isConnected || !managing()) return;
+        if (button.hasAttribute('data-open-existing') && duplicates().includes(item)) editExisting(item);
+        else (sameRoom ? room : held).focus();
+      };
+      dialog.showModal();
     }
     function editExisting(item) {
       stopLookup();
@@ -622,7 +706,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
             <span class="eq-count-delta">${amount}대 추가 →</span>
             <span>추가 후<strong>${after}대</strong></span>
           </div>
-          <p class="hint">수량만 늘어납니다. 담당자, 열람 등급, 설명서 등은 기존 정보를 유지합니다.</p>
+          <p class="hint">수량만 늘어납니다. 기존 열람 등급(${esc(item.minimum)})과 담당자, 설명서는 유지됩니다.</p>
         </div>
         <div class="eq-confirm-actions">
           <button type="button" class="action" data-add-quantity>수량 추가</button>
@@ -641,7 +725,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           !model.isConnected ||
           !managing() ||
           !duplicates().includes(item) ||
-          !sameLocation(item) ||
+          !item.held ||
+          held.value !== '0' ||
+          !conflicts(item) ||
           quantity(item) !== before ||
           count.valueAsNumber !== amount
         )
@@ -666,6 +752,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     const external = $('dialog [name=external]');
     const field = $('#eq-photo');
     const reset = $('#eq-reset-photo');
+    external.oninput = () => {
+      linkChanged = true;
+    };
     const checkFile = review(picker, model);
     const match = $('#model-match');
     let timer,
@@ -760,31 +849,36 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
             if (!active.signal.aborted && modal.open && match.isConnected) {
               pending = false;
               displayMatch();
+              if (queued && managing()) {
+                cancelQueue();
+                form.requestSubmit();
+              }
             }
           }
         },
         localSearch ? 650 : 0,
       );
     }
-    let lastModel = lookup(model.value).code || model.value.trim();
+    let lastModel = model.value.trim();
     model.oninput = () => {
       showDuplicates();
-      const key = lookup(model.value).code || model.value.trim();
-      if (key !== lastModel) {
-        found = undefined;
-        // Do not silently attach the previous device's manual, link or personal photo.
-        image = null;
-        field.value = external.value = picker.value = '';
-        menu.disabled = false;
-        menu.value = '-1';
-        manualPdf = null;
-        checkFile();
-        lastModel = key;
+      const text = model.value.trim();
+      if (text !== lastModel) {
+        // Keep newly selected files. Only inherited fields depend on the original model.
+        const original = e && equipmentKey(text) === originalKey;
+        found = original ? e.match : undefined;
+        if (!photoChanged) image = original ? e.image : null;
+        if (!linkChanged) external.value = original ? e.external || '' : '';
+        if (!manualChanged) menu.value = original ? String(e.manual) : '-1';
+        lastModel = text;
+        showAccess();
         startLookup();
       }
       displayMatch();
     };
     reset.onclick = () => {
+      cancelQueue();
+      photoChanged = true;
       field.value = '';
       image = null;
       displayMatch();
@@ -798,6 +892,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       error.textContent = '';
       manualPdf = null;
       menu.disabled = false;
+      showAccess();
       if (!candidate || classify(candidate.name).blocked) return;
       picker.disabled = true;
       submit.disabled = true;
@@ -812,6 +907,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           throw Error();
         if (candidate !== picker.files[0]) return;
         manualPdf = candidate;
+        showAccess();
         menu.disabled = true;
       } catch {
         picker.value = '';
@@ -843,7 +939,10 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         const img = new Image();
         img.src = src;
         await img.decode();
-        if (file === field.files[0]) image = src;
+        if (file === field.files[0]) {
+          image = src;
+          photoChanged = true;
+        }
       } catch {
         field.value = '';
         error.textContent = '5 MB 이하의 JPG, PNG, WebP 사진을 선택하세요.';
@@ -885,8 +984,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     } else if (d.files) {
       expandFiles(item(d.files));
     } else if (d.manual) {
-      if (!readableItems().some((e) => e.manual === +d.manual)) return;
-      const f = data.find((doc) => doc.id === +d.manual);
+      const f = readableItems()
+        .map(manualFor)
+        .find((doc) => doc?.id === +d.manual);
       if (f) saveResource(f.title.replace(/[\\/:*?"<>|]/g, '_') + '.pdf', f.pdf);
     } else if (d.groupEq !== undefined) {
       groupEq = +d.groupEq;
