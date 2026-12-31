@@ -131,14 +131,16 @@ def transform(name, data):
         # Only add the two menu entries to the disposable Pages artifact.
         if (name == 'index.html' or name.split('/')[0] in PAGES) and name.endswith('index.html'):
             header = re.search(r'<header\b[^>]*>[\s\S]*?</header>', html)
-            if header and 'href="/resources/' not in header[0]:
+            if header and 'href="http://141.223.87.23:18443/resources/"' not in header[0]:
+                if 'href="/resources/' in header[0]:
+                    raise ValueError('기존 체험 메뉴를 확인하세요. ' + name)
                 pattern = r'<li[^>]*>\s*<a [^>]*href="/contact"[^>]*>\s*Contact\s*</a>\s*</li>'
                 links = list(re.finditer(pattern, header[0]))
                 if len(links) != 2:
                     raise ValueError('메뉴 구조 확인 필요: ' + name)
                 for index in (1, 0):
                     size = 'block text-base' if index else 'text-sm'
-                    link = f'<li><a class="{size} rounded-md px-3 py-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-primary-700" href="/resources/">Resources</a></li>'
+                    link = f'<li><a class="{size} rounded-md px-3 py-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-primary-700" href="http://141.223.87.23:18443/resources/" target="_blank" rel="noopener noreferrer" title="POSTECH 교내망 전용 · 새 탭">Resources</a></li>'
                     offset = header.start() + links[index].start()
                     html = html[:offset] + link + html[offset:]
         return HTMLPaths(html).transformed().encode('utf-8')

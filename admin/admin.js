@@ -740,6 +740,7 @@
     } catch (e) { doc = parse(backup); drafts.get(paths[page]).doc = doc; render(); status(e.message, true); }
   }
   // Keep untouched exported markup byte-for-byte when staging only the two links.
+  const campusUrl = $('#campus-resources').getAttribute('href');
   const navSnapshots = new WeakMap();
   function exportDraft(state) {
     if (state.raw) return state.text;
@@ -750,15 +751,22 @@
   function resourceLinks(source) {
     const header = source.match(/<header\b[^>]*>[\s\S]*?<\/header>/i)?.[0];
     if (!header) throw Error('헤더를 찾을 수 없습니다.');
-    const count = (header.match(/href="\/resources\/?"/g)||[]).length;
-    if (count === 2) return source;
-    if (count) throw Error('Resources 메뉴를 확인하세요.');
+    const links = Array.from(parse(header).querySelectorAll('header a')).filter(a =>
+      a.textContent.trim() === 'Resources' || /^\/resources\/?$/.test(a.getAttribute('href')) ||
+      a.getAttribute('href') === campusUrl);
+    if (links.length) {
+      if (links.length === 2 && links.every(a => a.textContent.trim() === 'Resources' &&
+          a.getAttribute('href') === campusUrl && a.target === '_blank' &&
+          a.relList.contains('noopener') && a.relList.contains('noreferrer')) &&
+          links.filter(a => a.closest('#mobile-menu')).length === 1) return source;
+      throw Error('기존 Resources 메뉴의 위치와 주소를 확인하세요.');
+    }
     const contact = /<li[^>]*>\s*<a [^>]*href="\/contact"[^>]*>\s*Contact\s*<\/a>\s*<\/li>/g;
     if ((header.match(contact)||[]).length !== 2) throw Error('Contact 메뉴 구성이 다릅니다.');
     let index = 0;
     const next = header.replace(contact, entry => {
       const classes = index++ ? 'block text-base' : 'text-sm';
-      return '<li><a class="' + classes + ' rounded-md px-3 py-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-primary-700" href="/resources/">Resources</a></li>' + entry;
+      return '<li><a class="' + classes + ' rounded-md px-3 py-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-primary-700" href="' + campusUrl + '" target="_blank" rel="noopener noreferrer" title="POSTECH 교내망 전용 · 새 탭">Resources</a></li>' + entry;
     });
     return source.replace(header, () => next);
   }
@@ -767,24 +775,26 @@
     if (REPO !== 'iraslab/iraslab.github.io' || BRANCH !== 'main') {
       return status('개인 테스트는 배포본에서만 Resources 메뉴가 표시됩니다. 콘텐츠 원본은 그대로 유지합니다.');
     }
-    if (!confirm('모든 공통 헤더에 Resources 메뉴를 추가하는 초안을 만들까요? 게시 전 자료실 설정을 확인하세요.')) return;
+    if (!confirm('공통 메뉴에 교내망 전용 Resources 링크를 추가할까요?\n공개되는 주소는 ' + campusUrl + ' 입니다.\n초안을 확인하고 변경사항 업로드를 눌러야 게시됩니다.')) return;
     setBusy(true);
     try {
       const base = await head();
       const listing = await api('/repos/' + REPO + '/git/trees/' + base + '?recursive=1');
-      if (listing.truncated || !listing.tree.some(e => e.path === 'resources/index.html')) throw Error('자료실 배포 파일을 먼저 확인하세요.');
+      if (listing.truncated) throw Error('전체 페이지 목록을 가져오지 못했습니다.');
       const targets = listing.tree.filter(e => e.type === 'blob' &&
         /^(?:(?:people(?:\/[a-z0-9-]+)?|research|publications|projects|figures|news|lab-life|contact)\/)?index\.html$/.test(e.path));
+      if (!targets.some(e => e.path === 'index.html')) throw Error('홈페이지 파일을 찾지 못했습니다.');
       const pendingLinks = [];
       for (const [i,entry] of targets.entries()) {
         status('메뉴 검사 중 ' + (i+1) + '/' + targets.length);
         const state = await getDraft(entry.path, base);
         if (state.sha !== entry.sha) throw Error('최신 파일로 다시 연결하세요.');
         const patched = resourceLinks(state.source);
-        if (patched !== state.source) pendingLinks.push({state,patched});
+        if (patched !== state.source) pendingLinks.push({state,patched,next:parse(patched)});
       }
-      for (const {state,patched} of pendingLinks) {
-        state.doc = parse(patched);
+      if (await head() !== base) throw Error('검사 중 원본이 변경됐습니다. 다시 연결하세요.');
+      for (const {state,patched,next} of pendingLinks) {
+        state.doc = next;
         navSnapshots.set(state.doc,{initial:serialize(state.doc),patched});
         state.dirty = true;
       }
@@ -794,7 +804,9 @@
         render();
         updateDraftStatus();
       }
-      status('Resources 메뉴 초안 ' + pendingLinks.length + '개 페이지. 게시 전 변경사항을 확인하세요.');
+      status(pendingLinks.length
+        ? 'Resources 메뉴 초안 ' + pendingLinks.length + '개 페이지. 게시 전 변경사항을 확인하세요.'
+        : '모든 페이지에 교내 자료실 메뉴가 있습니다.');
     } catch (error) { status(error.message, true); }
     finally { setBusy(false); }
   };
@@ -832,7 +844,9 @@
       const baseHead = await head();
       if (mediaBase && baseHead !== mediaBase) throw Error('사진을 선택한 이후 저장소가 변경되었습니다. 임시 수정은 유지했습니다. 최신 버전에서 다시 확인하세요.');
       const publications = drafts.get(paths.publications);
-      if (publications?.dirty) {
+      const nav = navSnapshots.get(publications?.doc);
+      const syncRecent = publications?.dirty && (!nav || nav.initial !== serialize(publications.doc));
+      if (syncRecent) {
         rules.normalizePublications(publications.doc);
         const home = await getDraft('index.html', baseHead);
         rules.syncRecentWork(home.doc, publications.doc);
@@ -895,7 +909,7 @@
       clearImages(); operationCount = 0;
       const active = drafts.get(paths[page]); doc = active.doc; source = active.source; sha = active.sha;
       render(); selected = null; pending = null; formDirty = false; $('#form-area').hidden = true;
-      status('모든 변경사항을 한 번에 업로드했습니다. GitHub Pages 배포가 끝나면 반영됩니다.' + (publications?.dirty === false && snapshots.has('index.html') ? ' Recent work도 함께 갱신했습니다.' : ''));
+      status('모든 변경사항을 한 번에 업로드했습니다. GitHub Pages 배포가 끝나면 반영됩니다.' + (syncRecent ? ' Recent work도 함께 갱신했습니다.' : ''));
     } catch (e) {
       status((committed ? 'GitHub 게시가 완료됐지만 화면 갱신에 실패했습니다. 다시 연결해 최신 파일을 확인하세요. ' : '') + e.message, true);
     } finally { setBusy(false); }
