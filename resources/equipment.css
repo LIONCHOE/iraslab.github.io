@@ -139,6 +139,76 @@
   border-top: 1px solid var(--line);
   color: #536980;
 }
+#eq-duplicate {
+  width: min(438px, 94vw);
+  padding: clamp(18px, 5vw, 28px);
+  color: #132e47;
+  overflow-wrap: anywhere;
+  box-shadow: 0 18px 56px #0c29442b;
+}
+#eq-duplicate h2 {
+  margin-bottom: 6px;
+  font: 650 20px/1.4 var(--font-sans);
+}
+#eq-duplicate-summary {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #465f76;
+}
+.eq-count-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 16px 8px;
+  margin: 18px 0 12px;
+  background: #f2f6fa;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.eq-count-change strong {
+  display: block;
+  color: #132e47;
+  font-size: 24px;
+}
+.eq-count-change span:last-child strong {
+  color: var(--pink);
+}
+.eq-count-delta {
+  max-width: 7em;
+}
+.eq-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  font-size: 14px;
+}
+.eq-confirm-actions button {
+  min-height: 42px;
+  justify-content: center;
+}
+.eq-confirm-actions [data-cancel-add] {
+  margin-left: auto;
+  padding: 0 8px;
+  color: #465f76;
+}
+@media (max-width: 440px) {
+  .eq-confirm-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 6px;
+  }
+  .eq-confirm-actions .action {
+    padding-inline: 4px;
+  }
+  .eq-confirm-actions [data-cancel-add] {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+}
 .eq-tools select {
   max-width: 100%;
 }

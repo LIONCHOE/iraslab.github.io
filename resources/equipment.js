@@ -475,7 +475,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           return false;
         };
         if (reading || checking) return fail('파일을 확인하는 중입니다.');
-        if (pending) return fail('제품 조회가 끝나면 저장해 주세요.');
         if (!managing()) return false;
         const edited = Object.fromEntries(fd);
         edited.held = edited.held === '0';
@@ -488,11 +487,20 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         if (!minLevels.includes(edited.minimum)) return fail('열람 등급을 선택하세요.');
         if (!rooms[edited.r]) return fail('위치를 선택하세요.');
         edited.model = edited.model.trim();
-        if (duplicates().some(sameLocation)) {
-          existing.scrollIntoView({ block: 'center' });
-          existing.querySelector('button[data-same]')?.focus({ preventScroll: true });
+        const duplicate = duplicates().find(sameLocation);
+        if (duplicate) {
+          // Editing a different record must not silently copy units from its original location.
+          if (e || !edited.held) {
+            existing.scrollIntoView({ block: 'center' });
+            existing.querySelector('button[data-same]')?.focus({ preventScroll: true });
+            return false;
+          }
+          if (!Number.isSafeInteger(quantity(duplicate) + edited.quantity))
+            return fail('추가 후 수량이 너무 큽니다. 입력한 수량을 확인하세요.');
+          confirmAddition(duplicate, edited.quantity);
           return false;
         }
+        if (pending) return fail('제품 조회가 끝나면 저장해 주세요.');
         if (edited.external) {
           edited.external = officialUrl(
             edited.external,
@@ -584,21 +592,75 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           conflict
             ? held.value === '1'
               ? '미보유 항목이 있습니다. 기존 장비를 수정하세요.'
-              : '같은 위치의 수량은 기존 장비에서 수정하세요. 다른 위치는 별도로 등록할 수 있습니다.'
+              : e
+                ? '같은 위치에 이미 등록된 장비가 있습니다. 다른 위치를 선택하세요.'
+                : '저장을 누르면 이 위치에 추가할 수량을 확인합니다.'
             : held.value === '1'
               ? '미보유 항목으로 별도 등록됩니다.'
               : '선택한 위치에 별도로 등록할 수 있습니다.'
         }</p>
         ${conflict && held.value === '0' ? '<button type="button" data-choose-room>다른 위치 선택</button>' : ''}`;
     }
+    function editExisting(item) {
+      stopLookup();
+      modal.close();
+      eqEdit(item);
+    }
+    function confirmAddition(item, amount) {
+      if (document.querySelector('#eq-duplicate[open]')) return;
+      const before = quantity(item);
+      const after = before + amount;
+      const dialog = document.createElement('dialog');
+      dialog.id = 'eq-duplicate';
+      dialog.setAttribute('aria-labelledby', 'eq-duplicate-title');
+      dialog.setAttribute('aria-describedby', 'eq-duplicate-summary');
+      dialog.innerHTML = `<h2 id="eq-duplicate-title">이미 등록된 장비입니다</h2>
+        <div id="eq-duplicate-summary">
+          <p>${esc(item.model)} · ${eqLoc(item)}</p>
+          <div class="eq-count-change">
+            <span>현재 보유<strong>${before}대</strong></span>
+            <span class="eq-count-delta">${amount}대 추가 →</span>
+            <span>추가 후<strong>${after}대</strong></span>
+          </div>
+          <p class="hint">수량만 늘어납니다. 담당자, 열람 등급, 설명서 등은 기존 정보를 유지합니다.</p>
+        </div>
+        <div class="eq-confirm-actions">
+          <button type="button" class="action" data-add-quantity>수량 추가</button>
+          <button type="button" class="action secondary" data-edit-existing>기존 정보 수정</button>
+          <button type="button" data-cancel-add autofocus>취소</button>
+        </div>`;
+      document.body.append(dialog);
+      dialog.onclose = () => dialog.remove();
+      dialog.onclick = (event) => {
+        const button = event.target.closest('button');
+        if (!button || !dialog.open) return;
+        dialog.close();
+        if (button.hasAttribute('data-cancel-add')) return;
+        if (
+          !modal.open ||
+          !model.isConnected ||
+          !managing() ||
+          !duplicates().includes(item) ||
+          !sameLocation(item) ||
+          quantity(item) !== before ||
+          count.valueAsNumber !== amount
+        )
+          return;
+        if (button.hasAttribute('data-edit-existing')) return editExisting(item);
+        if (!button.hasAttribute('data-add-quantity')) return;
+        stopLookup();
+        item.quantity = after;
+        modal.close();
+        equipmentPage();
+        notice(`${amount}대를 추가했습니다. 현재 ${after}대입니다.`);
+      };
+      dialog.showModal();
+    }
     existing.onclick = (event) => {
       if (!managing()) return;
       if (event.target.hasAttribute('data-choose-room')) return room.focus();
       const item = duplicates().find((row) => row.id === Number(event.target.dataset.existing));
-      if (!item) return;
-      stopLookup();
-      modal.close();
-      eqEdit(item);
+      if (item) editExisting(item);
     };
     updateLocation();
     const external = $('dialog [name=external]');
