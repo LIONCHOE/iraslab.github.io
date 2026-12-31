@@ -89,6 +89,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     who: peopleEq[who],
     email: sampleMail[who],
     held: true,
+    quantity: 1,
     minimum: minLevels[[0, 1, 2, 0, 2, 1][i]],
     spec,
     use,
@@ -115,11 +116,14 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
   data.push(...eqManuals);
   const eqNo = (i) => String(i).padStart(2, '0');
   const heldText = (e) => ownership[e.held ? 0 : 1];
-  const eqHeld = (e) => `<span class="eq-held" data-held="${e.held}">${heldText(e)}</span>`;
+  const quantity = (e) => (e.held ? (e.quantity ?? 1) : 0);
+  const total = (rows) => rows.reduce((sum, e) => sum + quantity(e), 0);
+  const eqHeld = (e) => `<span class="eq-held" data-held="${e.held}">${heldText(e)} ${quantity(e)}대</span>`;
   const eqLoc = (e) => (e.held ? rooms[e.r] : '—');
   const {
     catalog,
     lookup,
+    equipmentKey,
     links,
     officialUrl,
     classify,
@@ -202,6 +206,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       e.model,
       '',
       '보유 여부  ' + heldText(e),
+      '보유 수량  ' + quantity(e) + '대',
       ...(e.held ? ['위치  ' + eqLoc(e)] : []),
       '담당자  ' + e.who,
       ...(e.email ? ['이메일  ' + e.email] : []),
@@ -360,9 +365,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       .querySelectorAll('[data-group-eq]')
       .forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.groupEq === groupEq)));
     $('#total-eq').textContent =
-      shown.length === visible.length ? visible.length + '대' : shown.length + ' / ' + visible.length + '대';
+      shown.length === visible.length ? `총 ${total(visible)}대` : `${total(shown)} / ${total(visible)}대`;
     $('#eq-list').innerHTML = shown.length
-      ? `<div class="eq-row header ${admin ? 'manage' : ''}"><span>No.</span><span>장비명 / 모델</span><span>위치</span><span>담당자</span><span>보유 여부</span><span>${admin ? '사용 설명서' : '관련 자료'}</span></div>` +
+      ? `<div class="eq-row header ${admin ? 'manage' : ''}"><span>No.</span><span>장비명 / 모델</span><span>위치</span><span>담당자</span><span>보유 수량</span><span>${admin ? '사용 설명서' : '관련 자료'}</span></div>` +
         shown
           .map(
             (e) => `<article class="eq-row ${admin ? 'manage' : ''}">
@@ -428,6 +433,8 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       `<p class="hint">체험용 정보만 입력하세요. 새로고침하면 초기화됩니다.</p>
  <div class="pair contact-fields">
  ${choice('held', '보유 여부', ownership, e?.held === false ? 1 : 0)}
+ <label>보유 수량 (대)<input class="field" name="quantity" type="number" inputmode="numeric" min="1" step="1" required value="${e ? quantity(e) : 1}"></label>
+ <div id="eq-location-fields">${choice('r', '위치', rooms, e?.r ?? 0)}</div>
  <label>담당자 이름<input class="field" name="who" list="eq-contacts" maxlength="52" required value="${esc(e?.who || '')}"></label>
  <label>연락 이메일 (선택)<input type="email" class="field" name="email" maxlength="150" placeholder="name@example.org" value="${esc(e?.email || '')}"></label></div>
  <datalist id="eq-contacts">${[...new Set(items.map((it) => it.who))]
@@ -437,6 +444,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
  <div class="pair">${input('title', '장비명', true)}
  <label>제조사 / 모델명<input class="field" name="model" list="eq-models" required maxlength="52" autocomplete="off" placeholder="예: Keysight E5063A" value="${esc(e?.model || '')}"></label></div>
  <datalist id="eq-models">${[...catalog, ...examples].map(({ maker, code }) => `<option value="${maker} ${code}"></option>`).join('')}</datalist>
+ <section id="eq-existing" aria-live="polite" hidden></section>
  <p class="lookup-mode">${localSearch ? '제조사 사진 우선 · 공개 검색에는 제조사와 모델명만 사용합니다.' : '개인 체험 · 공개 가능한 제조사 사진을 우선 표시합니다.'}</p>
  <div id="model-match" aria-live="polite"></div>
  <details class="eq-overrides" ${e?.external || image ? 'open' : ''}>
@@ -448,7 +456,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
  </details>
  ${levelField(e?.minimum)}
  ${choice('g', '분류', groups, e?.g)}
- <div id="eq-location-fields">${choice('r', '위치', rooms, e?.r ?? 0)}</div>
  <div class="pdf-field">
  <label>장비 설명서 연결<select name="manual" class="field"><option value="-1">미등록</option>${data
    .filter((f) => f.pdf)
@@ -472,12 +479,20 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         if (!managing()) return false;
         const edited = Object.fromEntries(fd);
         edited.held = edited.held === '0';
+        edited.quantity = edited.held ? Number(edited.quantity) : 0;
+        if (edited.held && (!Number.isSafeInteger(edited.quantity) || edited.quantity < 1))
+          return fail('보유 수량은 1 이상의 정수로 입력하세요.');
         for (const key of ['g', 'r', 'manual']) edited[key] = Number(edited[key]);
         for (const key of ['title', 'who', 'model'])
           if (!edited[key].trim()) return fail('장비명, 모델명, 담당자를 입력하세요.');
         if (!minLevels.includes(edited.minimum)) return fail('열람 등급을 선택하세요.');
         if (!rooms[edited.r]) return fail('위치를 선택하세요.');
         edited.model = edited.model.trim();
+        if (duplicates().some(sameLocation)) {
+          existing.scrollIntoView({ block: 'center' });
+          existing.querySelector('button[data-same]')?.focus({ preventScroll: true });
+          return false;
+        }
         if (edited.external) {
           edited.external = officialUrl(
             edited.external,
@@ -516,11 +531,21 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       },
     );
     const held = $('dialog [name=held]');
+    const count = $('dialog [name=quantity]');
+    const room = $('dialog [name=r]');
+    const existing = $('#eq-existing');
+    let lastCount = count.value;
     const updateLocation = () => {
-      $('#eq-location-fields').hidden = held.value === '1';
+      const absent = held.value === '1';
+      if (absent && !count.disabled) lastCount = count.value;
+      if (!absent && count.disabled) count.value = Number(lastCount) > 0 ? lastCount : '1';
+      if (absent) count.value = '0';
+      count.disabled = absent;
+      $('#eq-location-fields').hidden = absent;
+      showDuplicates();
     };
     held.onchange = updateLocation;
-    updateLocation();
+    room.onchange = showDuplicates;
     const who = $('dialog [name=who]'),
       email = $('dialog [name=email]');
     let autoEmail = email.value;
@@ -532,6 +557,50 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     const picker = $('#manual-file');
     const menu = $('dialog [name=manual]');
     const model = $('dialog [name=model]');
+    function duplicates() {
+      const key = equipmentKey(model.value);
+      return key && managing()
+        ? readableItems().filter((item) => item !== e && equipmentKey(item.model) === key)
+        : [];
+    }
+    function sameLocation(item) {
+      return item.held ? held.value === '0' && item.r === Number(room.value) : held.value === '1';
+    }
+    function showDuplicates() {
+      const rows = duplicates();
+      existing.hidden = !rows.length;
+      if (!rows.length) return existing.replaceChildren();
+      const conflict = rows.some(sameLocation);
+      existing.innerHTML = `<strong>이미 등록된 장비입니다 · 총 ${total(rows)}대</strong>
+        ${rows
+          .map(
+            (
+              item,
+            ) => `<div><span>${item.held ? eqLoc(item) : '미보유'} · ${esc(item.who)} · ${quantity(item)}대</span>
+          <button type="button" data-existing="${item.id}" ${sameLocation(item) ? 'data-same' : ''}>기존 장비 수정</button></div>`,
+          )
+          .join('')}
+        <p>${
+          conflict
+            ? held.value === '1'
+              ? '미보유 항목이 있습니다. 기존 장비를 수정하세요.'
+              : '같은 위치의 수량은 기존 장비에서 수정하세요. 다른 위치는 별도로 등록할 수 있습니다.'
+            : held.value === '1'
+              ? '미보유 항목으로 별도 등록됩니다.'
+              : '선택한 위치에 별도로 등록할 수 있습니다.'
+        }</p>
+        ${conflict && held.value === '0' ? '<button type="button" data-choose-room>다른 위치 선택</button>' : ''}`;
+    }
+    existing.onclick = (event) => {
+      if (!managing()) return;
+      if (event.target.hasAttribute('data-choose-room')) return room.focus();
+      const item = duplicates().find((row) => row.id === Number(event.target.dataset.existing));
+      if (!item) return;
+      stopLookup();
+      modal.close();
+      eqEdit(item);
+    };
+    updateLocation();
     const external = $('dialog [name=external]');
     const field = $('#eq-photo');
     const reset = $('#eq-reset-photo');
@@ -546,7 +615,12 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       controller?.abort();
       pending = false;
     }
-    modal.addEventListener('close', stopLookup, { once: true });
+    modal.addEventListener('close', function onClose() {
+      // An earlier dialog may finish closing just after switching to an existing item.
+      if (modal.open && match.isConnected) return;
+      stopLookup();
+      modal.removeEventListener('close', onClose);
+    });
     function displayMatch() {
       const entry = found || lookup(model.value);
       const photo = samplePhoto({ id: e?.id, model: model.value, match: found });
@@ -632,6 +706,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     }
     let lastModel = lookup(model.value).code || model.value.trim();
     model.oninput = () => {
+      showDuplicates();
       const key = lookup(model.value).code || model.value.trim();
       if (key !== lastModel) {
         found = undefined;

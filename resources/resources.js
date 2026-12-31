@@ -151,6 +151,10 @@ const documentRules = (() => {
       .replace(/^ADI(?=\s)/, 'ANALOG DEVICES');
   }
   const modelKey = (text) => canonical(text).replace(/[\s_\/-]+/g, '');
+  function equipmentKey(text) {
+    const { maker, code } = lookup(text);
+    return code ? modelKey(maker + ' ' + code) : modelKey(text);
+  }
   function lookup(text, filename = false) {
     if (!filename) {
       const key = modelKey(text);
@@ -496,6 +500,7 @@ const documentRules = (() => {
   return {
     catalog,
     lookup,
+    equipmentKey,
     officialUrl,
     links,
     classify,
