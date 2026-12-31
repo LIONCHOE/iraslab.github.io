@@ -89,12 +89,14 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     who: peopleEq[who],
     email: sampleMail[who],
     held: true,
+    minimum: minLevels[[0, 1, 2, 0, 2, 1][i]],
     spec,
     use,
     note,
     photo: i,
     manual: i + 8,
   }));
+  const readableItems = () => items.filter(backend.canRead);
   const eqManuals = items.map((e, i) => {
     const pdf = new Blob([Uint8Array.from(atob(manualBytes[i]), (c) => c.charCodeAt(0))], {
       type: 'application/pdf',
@@ -138,7 +140,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
  <div class="eq-choice">
  <select id="eq-room" aria-label="위치"><option value="">전체 위치</option>${rooms.map((r, i) => `<option value="${i}">${r}</option>`).join('')}</select>
  <select id="eq-owner" aria-label="담당자"><option value="">전체 담당자</option>${[
-   ...new Set(items.map((e) => e.who)),
+   ...new Set(readableItems().map((e) => e.who)),
  ]
    .sort()
    .map((w) => `<option>${esc(w)}</option>`)
@@ -238,7 +240,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
    <button type="button" data-reader-close aria-label="미리보기 닫기" title="닫기" autofocus>${icon('close')}</button>
   </div><div class="reader-body">${sample ? `<img src="data:image/png;base64,${sample}" alt="${esc(file.label)} 미리보기">` : `<iframe title="PDF 미리보기" src="${url}#view=FitH"></iframe>`}</div>`;
     viewer.querySelector('[data-reader-close]').onclick = () => viewer.close();
-    viewer.querySelector('[data-reader-save]').onclick = () => saveResource(file.name, file.blob);
+    viewer.querySelector('[data-reader-save]').onclick = () => {
+      if (backend.canRead(e)) saveResource(file.name, file.blob);
+    };
     viewer.onclose = () => {
       viewer.remove();
       if (url) URL.revokeObjectURL(url);
@@ -287,6 +291,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       batch.textContent = n > 1 ? n + '개 ZIP 다운로드' : n ? '1개 다운로드' : '선택 다운로드';
     };
     panel.onclick = async (event) => {
+      if (!backend.canRead(e)) return;
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-read')) {
@@ -312,7 +317,8 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     const admin = managing();
     const val = (s) => $(s).value;
     const term = val('#eq-search').toLowerCase().trim();
-    const shown = items.filter(
+    const visible = readableItems();
+    const shown = visible.filter(
       (e) =>
         (groupEq < 0 || groupEq === e.g) &&
         (!val('#eq-room') || (e.held && e.r === +val('#eq-room'))) &&
@@ -326,14 +332,14 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       .querySelectorAll('[data-group-eq]')
       .forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.groupEq === groupEq)));
     $('#total-eq').textContent =
-      shown.length === items.length ? items.length + '대' : shown.length + ' / ' + items.length + '대';
+      shown.length === visible.length ? visible.length + '대' : shown.length + ' / ' + visible.length + '대';
     $('#eq-list').innerHTML = shown.length
       ? `<div class="eq-row header ${admin ? 'manage' : ''}"><span>No.</span><span>장비명 / 모델</span><span>위치</span><span>담당자</span><span>보유 여부</span><span>${admin ? '사용 설명서' : '관련 자료'}</span></div>` +
         shown
           .map(
             (e) => `<article class="eq-row ${admin ? 'manage' : ''}">
  <span class="eq-id">${eqNo(e.id)}</span><button data-detail="${e.id}">${eqImage(e)}</button>
- <button class="eq-name" data-detail="${e.id}"><h3>${esc(e.title)}</h3><p>${esc(e.model)}</p></button>
+ <button class="eq-name" data-detail="${e.id}"><h3>${esc(e.title)}</h3><p>${esc(e.model)}${admin ? ' · ' + esc(e.minimum) : ''}</p></button>
  <div class="eq-location">${eqLoc(e)}</div>
  ${eqOwner(e)}${eqHeld(e)}${admin ? manualLink(e) : fileToggle(e)}
  </article>${admin ? '' : `<section hidden class="file-panel" id="files-${e.id}" aria-label="${esc(e.model)} 다운로드 자료"></section>`}`,
@@ -398,6 +404,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
    .map((name) => `<option value="${esc(name)}"></option>`)
    .join('')}</datalist>
  <div class="pair">${input('title', '장비명', true)}${input('model', '제조사 / 모델명', true)}</div>
+ ${levelField(e?.minimum)}
  ${choice('g', '분류', groups, e?.g)}
  <div id="eq-location-fields">${choice('r', '위치', rooms, e?.r ?? 0)}</div>
  <label>장비 사진 (선택)<input id="eq-photo" type="file" class="field" accept="image/jpeg,image/png,image/webp"></label>
@@ -407,7 +414,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
    .map((f) => `<option value="${f.id}" ${e?.manual === f.id ? 'selected' : ''}>${esc(f.title)}</option>`)
    .join('')}</select></label>
  <label>새 PDF 등록 또는 교체<input id="manual-file" type="file" class="field" accept=".pdf,application/pdf"></label>
- <p class="hint">새 파일을 선택하면 이 장비에 연결됩니다. 이전 파일은 설명서 목록에 남습니다. 최대 25 MB이며 창을 새로고침하면 초기화됩니다.</p>
+ <p class="hint">설명서는 장비의 열람 등급을 따릅니다. 재배포가 금지된 데이터시트는 올리지 마세요. 예시 PDF만 선택하세요. 최대 25 MB입니다.</p>
  </div>
  ${input('spec', '주요 사양')}${input('use', '용도')}${input('note', '이용 시 주의사항')}
  <p class="fail" role="alert"></p>`,
@@ -426,6 +433,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         for (const key of ['g', 'r', 'manual']) edited[key] = Number(edited[key]);
         for (const key of ['title', 'who', 'model'])
           if (!edited[key].trim()) return fail('장비명, 모델명, 담당자를 입력하세요.');
+        if (!minLevels.includes(edited.minimum)) return fail('열람 등급을 선택하세요.');
         if (!rooms[edited.r]) return fail('위치를 선택하세요.');
         if (manualPdf) {
           edited.manual = next++;
@@ -537,7 +545,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     if (!b || !role || !['equipment', 'eqadmin'].includes(view) || !b.closest('#eq,dialog.eq-modal')) return;
     if ((b.hasAttribute('data-new-eq') || b.dataset.eqedit || b.dataset.eqdel) && !managing()) return;
     const d = b.dataset;
-    const item = (id) => items.find((e) => e.id === +id);
+    const item = (id) => readableItems().find((e) => e.id === +id);
+    const requested = d.detail || d.who || d.files || d.eqedit || d.eqdel;
+    if (requested && !item(requested)) return;
     if (d.detail) {
       if (modal.open) modal.close();
       eqDetails(item(d.detail));
@@ -549,7 +559,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         : '<p class="hint">등록된 이메일이 없습니다.</p>';
       eqDialog(
         esc(entry.who),
-        `<p class="hint">장비 담당자 연락처 · 예시</p>${mail}<div class="eq-links">${items
+        `<p class="hint">장비 담당자 연락처 · 예시</p>${mail}<div class="eq-links">${readableItems()
           .filter((x) => x.who === entry.who && x.email === entry.email)
           .map(
             (x) =>
@@ -560,6 +570,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     } else if (d.files) {
       expandFiles(item(d.files));
     } else if (d.manual) {
+      if (!readableItems().some((e) => e.manual === +d.manual)) return;
       const f = data.find((doc) => doc.id === +d.manual);
       if (f) saveResource(f.title.replace(/[\\/:*?"<>|]/g, '_') + '.pdf', f.pdf);
     } else if (d.groupEq !== undefined) {

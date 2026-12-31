@@ -776,3 +776,28 @@ button:disabled {
     padding: 6px 10px;
   }
 }
+
+/* Personal sandbox membership selector */
+#demo-profile {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.login .demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.login .demo-actions .action {
+  flex: 1 1 125px;
+  margin: 0;
+  padding-inline: 8px;
+  font-size: 14px;
+}
+.account > div:first-child {
+  min-width: 0;
+}
+.account h3 {
+  overflow-wrap: anywhere;
+}

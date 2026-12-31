@@ -32,6 +32,22 @@ const esc = (t) =>
     .replaceAll('"', '&quot;');
 
 const roleNames = { owner: '계정 관리자', manager: '자료실 관리자', member: '구성원' };
+// Demo levels govern reading only. Editing is a separate account role.
+const readingLevel = { 인턴: 0, 석사과정: 1, 박사과정: 2, 교수: 2, 행정직원: 2 };
+const affiliations = Object.keys(readingLevel);
+const minLevels = ['인턴 이상', '석사과정 이상', '박사과정 이상'];
+function levelField(minimum) {
+  return (
+    select('minimum', '최소 열람 등급', minLevels, minimum ?? minLevels[2]) +
+    '<p class="hint">석사과정은 인턴 자료까지, 박사과정·교수·행정직원은 모든 자료를 볼 수 있습니다.</p>'
+  );
+}
+function affiliationField(value) {
+  return (
+    select('affiliation', '소속', affiliations, value) +
+    '<p class="hint">박사과정·교수·행정직원은 전체 열람이 가능합니다. 편집은 지정된 관리자만 할 수 있습니다.</p>'
+  );
+}
 let refreshId = 0;
 let backend,
   role,
@@ -104,10 +120,26 @@ $('#nav-toggle').onclick = () => showMenu(menu.classList.contains('hidden'));
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') showMenu(false);
 });
+function demoSignIn() {
+  const profiles = backend.profiles();
+  const members = profiles.filter((a) => !['admin', 'manager'].includes(a.key));
+  const manager = profiles.find((a) => a.key === 'manager');
+  const options = members.map((a) => {
+    const extra = a.role === 'manager' ? ' · 관리자' : '';
+    return `<option value="${esc(a.key)}">${esc(a.affiliation + extra + ' · ' + a.email)}</option>`;
+  });
+  return `<p>예시 계정을 선택해 소속에 따라 보이는 자료와 장비를 확인하세요.</p>
+    ${
+      members.length
+        ? `<label>구성원 계정<select class="field" id="demo-profile">${options.join('')}</select></label>
+    <button class="action" data-login="student">구성원으로 체험</button>`
+        : ''
+    }
+    <div class="demo-actions">
+    ${manager ? `<button class="action secondary" data-login="manager">${manager.role === 'manager' ? '자료 관리 체험' : 'manager 계정 체험'}</button>` : ''}
+    <button class="action secondary" data-login="admin">계정 관리 체험</button></div>`;
+}
 function signIn(signedIn) {
-  const mock = `<button class="action" data-login="student">구성원으로 체험</button>
-    <button class="action secondary" data-login="manager">자료 관리 체험</button>
-    <button class="action secondary" data-login="admin">계정 관리 체험</button>`;
   const form = `<form id="login"><label>아이디 또는 이메일<input name="identifier" class="field" autocomplete="username" required></label>
     <label>비밀번호<input name="password" type="password" class="field" autocomplete="current-password" required></label>
     <button class="action">로그인</button><button type="button" class="link" id="forgot">비밀번호 찾기</button></form>`;
@@ -116,12 +148,17 @@ function signIn(signedIn) {
       signedIn
         ? '<p>자료실 권한이 없습니다. 관리자에게 등록을 요청하세요.</p><button class="action" id="logout">로그아웃</button>'
         : resourceDemo
-          ? '<p>예시 자료로 기능을 확인하세요. 실제 로그인은 진행하지 않습니다.</p>' + mock
+          ? demoSignIn()
           : form
-    }</section>
-    <div class="heading"><h2 class="title">Public resources</h2></div>
-    <input type="hidden" id="q"><div id="rows"></div>`;
-  list();
+    }</section>`;
+  if (!resourceDemo) {
+    content.insertAdjacentHTML(
+      'beforeend',
+      `<div class="heading"><h2 class="title">Public resources</h2></div>
+      <input type="hidden" id="q"><div id="rows"></div>`,
+    );
+    list();
+  }
   if ($('#login'))
     $('#login').onsubmit = (e) => {
       e.preventDefault();
@@ -146,11 +183,17 @@ async function loadEquipment() {
   renderEquipment = createEquipmentDemo(await response.json());
 }
 function equipmentTabs(canEdit) {
-  const tabs = [['member', 'Documents'], ['equipment', 'Equipment']];
+  const tabs = [
+    ['member', 'Documents'],
+    ['equipment', 'Equipment'],
+  ];
   if (canEdit) tabs.push(['manage', '자료 관리'], ['eqadmin', '장비 관리']);
-  content.insertAdjacentHTML('beforebegin', `<nav id="subnav" aria-label="자료실 메뉴" class="container-page">
+  content.insertAdjacentHTML(
+    'beforebegin',
+    `<nav id="subnav" aria-label="자료실 메뉴" class="container-page">
     ${tabs.map(([id, label]) => `<button data-view="${id}" ${view === id ? 'aria-current="page"' : ''} ${id === 'manage' ? 'class="eq-manage"' : ''}>${label}</button>`).join('')}
-  </nav>`);
+  </nav>`,
+  );
 }
 async function refresh(target) {
   document.getElementById('subnav')?.remove();
@@ -184,7 +227,7 @@ async function refresh(target) {
       users = accountsList;
     }
     data = state.rows
-      .filter((f) => role || f.is_public)
+      .filter((f) => (resourceDemo ? backend.canRead(f) : role || f.is_public))
       .map((f) =>
         Object.assign(f, {
           cat: f.category,
@@ -192,7 +235,7 @@ async function refresh(target) {
           date: f.updated_at.slice(0, 10).replaceAll('-', '.'),
           size: sizeText(f.bytes),
           type: f.object_name.split('.').pop().toUpperCase(),
-          scope: f.is_public ? '전체 공개' : '구성원 전용',
+          scope: resourceDemo ? f.minimum : f.is_public ? '전체 공개' : '구성원 전용',
         }),
       );
     $('.intro h1').textContent = view === 'accounts' ? 'Members' : 'Resources';
@@ -201,13 +244,15 @@ async function refresh(target) {
       eqadmin: '보유 여부와 담당자 연락처를 수정하고 설명서를 관리하세요.',
       member: '신입생을 위한 연구실 생활 안내와 연구 자료를 한곳에서 확인하세요.',
       login: '연구실 계정으로 로그인하면 구성원 전용 자료를 볼 수 있습니다.',
-      manage: '자료와 공개 범위를 관리하세요. 저장한 변경 사항은 즉시 반영됩니다.',
+      manage: resourceDemo
+        ? '자료별 최소 열람 등급을 지정하세요. 박사과정·교수·행정직원은 전체 자료를 볼 수 있습니다.'
+        : '자료와 공개 범위를 관리하세요. 저장한 변경 사항은 즉시 반영됩니다.',
       accounts: '연구실 구성원을 초대하고 자료실 접근 권한을 관리하세요.',
     }[view];
     if (role)
       $('.intro').insertAdjacentHTML(
         'beforeend',
-        `<div class="user">${icon('person')} ${roleNames[role]}<button id="logout">로그아웃</button></div>`,
+        `<div class="user">${icon('person')} ${resourceDemo && role === 'member' ? esc(state.affiliation) : roleNames[role]}<button id="logout">로그아웃</button></div>`,
       );
     if (resourceDemo && role && view !== 'accounts') equipmentTabs(canEdit);
     if (view === 'equipment' || view === 'eqadmin') renderEquipment();
@@ -347,10 +392,10 @@ function edit(old) {
     <label>설명<input required maxlength="180" class="field" name="description" value="${esc(old?.description || '')}"></label>
     ${select('category', '카테고리', categories.slice(1), old?.category)}
     ${select('step', '안내 단계', stages, stages[(old?.step || 1) - 1])}
-    ${select('scope', '공개 범위', ['구성원 전용', '전체 공개'], old?.scope)}
+    ${resourceDemo ? levelField(old?.minimum) : select('scope', '공개 범위', ['구성원 전용', '전체 공개'], old?.scope)}
     <label><input type="checkbox" name="kit" ${old?.in_kit ? 'checked' : ''}> Starter Kit에 포함</label>
     <label>${old ? '파일 교체 (선택)' : '파일 선택'}<input name="file" type="file" accept=".pdf,.pptx,.docx,.zip" ${old ? '' : 'required'}></label>
-    <p class="hint">PDF, PPTX, DOCX, ZIP · 최대 25 MB. ${resourceDemo ? '개인 테스트에서는 브라우저 메모리에만 보관합니다. 예시 파일만 선택하세요.' : '전체 공개 자료는 누구나 내려받을 수 있습니다.'}</p>`,
+    <p class="hint">PDF, PPTX, DOCX, ZIP · 최대 25 MB. ${resourceDemo ? '예시 파일만 선택하세요. 재배포가 금지된 데이터시트는 올리지 마세요.' : '전체 공개 자료는 누구나 내려받을 수 있습니다.'}</p>`,
     '저장',
     async (fd) => {
       const file = fd.get('file').name ? fd.get('file') : null;
@@ -364,7 +409,8 @@ function edit(old) {
         description: fd.get('description').trim(),
         category: fd.get('category'),
         step: stages.indexOf(fd.get('step')) + 1,
-        is_public: fd.get('scope') === '전체 공개',
+        is_public: !resourceDemo && fd.get('scope') === '전체 공개',
+        ...(resourceDemo ? { minimum: fd.get('minimum') } : {}),
         in_kit: fd.has('kit'),
       };
       if (!fields.title || !fields.description) fail('자료명과 설명을 입력하세요.');
@@ -383,12 +429,12 @@ function accounts() {
   content.innerHTML = `<div class="heading between"><h2 class="title">Lab members</h2>
     <div class="flow"><button class="action secondary" data-view="manage">자료 관리</button>
     <button class="action" id="invite">구성원 초대</button></div></div>
-    <p class="hint">배드민턴 권한은 바뀌지 않습니다. 기존 연구실 계정은 초대 없이 등록할 수 있습니다.</p>
+    <p class="hint">${resourceDemo ? '소속은 열람 범위를 정합니다. 자료실 관리자는 자료와 장비를 모두 편집할 수 있습니다.' : '배드민턴 권한은 바뀌지 않습니다. 기존 연구실 계정은 초대 없이 등록할 수 있습니다.'}</p>
     <button class="link" id="register">기존 계정 등록</button>
     <div id="rows">${users
       .map(
         (a, i) => `<article class="row account">
-    <h3>${esc(a.email)}</h3><span class="meta">${roleNames[a.role]}</span>
+    <div><h3>${esc(a.email)}</h3>${resourceDemo ? `<p class="meta">${esc(a.affiliation)}</p>` : ''}</div><span class="meta">${roleNames[a.role]}</span>
     <span class="meta">${!a.active ? '회수됨' : a.confirmed ? '사용 중' : '초대 중'}</span>
     <div class="tools">${a.role === 'owner' ? '' : `<button data-role="${i}">권한 설정</button><button data-revoke="${i}">${a.active ? '회수' : '복구'}</button>`}</div></article>`,
       )
@@ -399,9 +445,13 @@ function accountModal(invite) {
     invite ? '구성원 초대' : '기존 계정 등록',
     `
     <p class="hint">${resourceDemo ? '예시 계정으로 체험합니다. 메일은 보내지 않습니다.' : invite ? '초대 메일을 보내고 구성원 권한을 부여합니다.' : '해당 이메일 계정의 자료실 권한을 구성원으로 설정합니다.'}</p>
-    <label>이메일<input class="field" type="email" name="email" required ${resourceDemo ? 'value="new@example.org" readonly' : ''}></label>`,
+    <label>이메일<input class="field" type="email" name="email" required ${resourceDemo ? `value="${invite ? 'invite' : 'new'}${users.length}@example.org" readonly` : ''}></label>
+    ${resourceDemo ? affiliationField('인턴') : ''}`,
     invite ? '초대' : '등록',
-    (fd) => (invite ? backend.invite(fd.get('email')) : backend.setAccount(fd.get('email'), 'member', true)),
+    (fd) =>
+      invite
+        ? backend.invite(fd.get('email'), fd.get('affiliation'))
+        : backend.setAccount(fd.get('email'), 'member', true, fd.get('affiliation')),
   );
 }
 document.addEventListener('click', (e) => {
@@ -412,7 +462,7 @@ document.addEventListener('click', (e) => {
   if (d.view) run(() => refresh(d.view));
   else if (d.login)
     run(async () => {
-      await backend.login(d.login);
+      await backend.login(d.login === 'student' ? $('#demo-profile').value : d.login);
       await refresh('member');
     });
   else if (d.cat) {
@@ -427,6 +477,7 @@ document.addEventListener('click', (e) => {
   } else if (button.id === 'logout')
     run(async () => {
       await backend.logout();
+      modal.replaceChildren();
       await refresh('login');
     });
   else if (button.id === 'forgot')
@@ -451,14 +502,20 @@ document.addEventListener('click', (e) => {
     const a = users[d.role];
     showModal(
       '권한 설정',
-      `<p>${esc(a.email)}</p>${select('role', '자료실 권한', ['구성원', '자료실 관리자'], roleNames[a.role])}`,
+      `<p>${esc(a.email)}</p>${resourceDemo ? affiliationField(a.affiliation) : ''}${select('role', '자료실 권한', ['구성원', '자료실 관리자'], roleNames[a.role])}`,
       '적용',
-      (fd) => backend.setAccount(a.email, fd.get('role') === '구성원' ? 'member' : 'manager', a.active),
+      (fd) =>
+        backend.setAccount(
+          a.email,
+          fd.get('role') === '구성원' ? 'member' : 'manager',
+          a.active,
+          fd.get('affiliation'),
+        ),
     );
   } else if (d.revoke) {
     const a = users[d.revoke];
     showModal('자료실 접근 권한 ' + button.textContent, `<p>${esc(a.email)}</p>`, button.textContent, () =>
-      backend.setAccount(a.email, a.role, !a.active),
+      backend.setAccount(a.email, a.role, !a.active, a.affiliation),
     );
   }
 });
