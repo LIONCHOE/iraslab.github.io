@@ -1067,6 +1067,23 @@
 .file-panel .official-links {
   margin: 0;
 }
+.lookup-mode,
+.photo-credit {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #506b81;
+  overflow-wrap: anywhere;
+}
+.lookup-mode {
+  margin-top: 10px;
+}
+.photo-credit a:hover {
+  text-decoration: underline;
+}
+.eq-name > button {
+  text-align: left;
+}
 #model-match {
   margin-top: 12px;
   display: flex;

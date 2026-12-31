@@ -33,10 +33,20 @@ const esc = (t) =>
 
 const roleNames = { owner: '계정 관리자', manager: '자료실 관리자', member: '구성원' };
 // Keep rules in the existing bundle. Personal Pages only publishes listed resource files.
-// Public sandbox catalog. Never send search terms, filenames or file contents to a lookup service.
+// File checks always stay local. Only a parsed equipment model can trigger a product lookup.
 const documentRules = (() => {
   const ks = 'Keysight';
   const ti = 'Texas Instruments';
+  const domains = new Map([
+    [ti, ['ti.com', 'www.ti.com']],
+    [ks, ['keysight.com', 'www.keysight.com', 'helpfiles.keysight.com']],
+    ['Arduino', ['docs.arduino.cc', 'www.arduino.cc', 'store.arduino.cc']],
+    ['Raspberry Pi', ['www.raspberrypi.com', 'raspberrypi.com']],
+    ['Tektronix', ['www.tek.com', 'www.tek.com.cn']],
+    ['Rigol', ['www.rigol.com', 'rigol.com']],
+    ['Analog Devices', ['www.analog.com', 'analog.com']],
+    ['Fluke', ['www.fluke.com', 'fluke.com']],
+  ]);
   const search = {
     [ks]: 'https://www.keysight.com/us/en/support.html',
     [ti]: 'https://www.ti.com/sitesearch/en-us/docs/universalsearch.tsp?searchTerm=',
@@ -72,6 +82,8 @@ const documentRules = (() => {
     keysight('E36311A', 5, '80w-triple-output-power-supply-6v-5a-25v-1a'),
     board('IWR6843ISK', 4),
     board('IWR1843BOOST'),
+    board('AWR1843BOOST'),
+    keysight('N9000B', undefined, 'cxa-signal-analyzer-multi-touch-9-khz-26-5-ghz'),
   ];
   const normalized = (text) => text.normalize('NFKC').toUpperCase();
   function lookup(text, filename = false) {
@@ -100,12 +112,7 @@ const documentRules = (() => {
     try {
       const url = new URL(text);
       const host = url.hostname;
-      const domain =
-        host === 'www.ti.com' || host === 'ti.com'
-          ? ti
-          : ['www.keysight.com', 'helpfiles.keysight.com', 'keysight.com'].includes(host)
-            ? ks
-            : '';
+      const domain = [...domains].find(([, hosts]) => hosts.includes(host))?.[0];
       if (
         !domain ||
         (maker && maker !== domain) ||
@@ -190,7 +197,115 @@ const documentRules = (() => {
     picker.addEventListener('change', update);
     return update;
   }
-  return { catalog, lookup, officialUrl, links, classify, review };
+  const localSearch = location.origin === 'http://127.0.0.1:18764';
+  // On public Pages only these previously verified, openly licensed examples are offered.
+  // The PC preview instead looks up these models through the same path as new ones.
+  const examples = [
+    {
+      maker: 'Raspberry Pi',
+      code: '5',
+      url: 'https://www.raspberrypi.com/products/raspberry-pi-5/',
+      photo: {
+        uri: 'https://upload.wikimedia.org/wikipedia/commons/7/7d/23551-raspberry-pi-5.jpg',
+        url: 'https://commons.wikimedia.org/wiki/File:23551-raspberry-pi-5.jpg',
+        name: 'SparkFun Electronics',
+        license: 'CC BY 2.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/2.0',
+      },
+    },
+    {
+      maker: 'Arduino',
+      code: 'Uno R3',
+      url: 'https://docs.arduino.cc/hardware/uno-rev3',
+      photo: {
+        uri: 'https://upload.wikimedia.org/wikipedia/commons/a/a6/Arduino_Uno_006.jpg',
+        url: 'https://commons.wikimedia.org/wiki/File:Arduino_Uno_006.jpg',
+        name: 'oomlout',
+        license: 'CC BY-SA 2.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by-sa/2.0',
+      },
+    },
+  ];
+  function parseDevice(text) {
+    const clean = text
+      .normalize('NFKC')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/^TI\s+/i, ti + ' ')
+      .replace(/^키사이트\s+/, ks + ' ');
+    const maker = [...domains.keys()].find((name) => normalized(clean).startsWith(normalized(name) + ' '));
+    if (!maker) return;
+    const code = clean.slice(maker.length + 1);
+    if (!/^[a-z0-9][a-z0-9 .+-]{0,35}$/i.test(code) || !/[0-9]/.test(code)) return;
+    return { maker, code };
+  }
+  async function findDevice(device, signal) {
+    let value;
+    if (localSearch) {
+      const response = await fetch('/functions/v1/equipment-lookup', {
+        method: 'POST',
+        credentials: 'omit',
+        signal,
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(device),
+      });
+      if (!response.ok) throw Error('조회 지연');
+      value = await response.json();
+    } else {
+      value = examples.find(
+        (item) => item.maker === device.maker && normalized(item.code) === normalized(device.code),
+      );
+      if (!value) return {};
+    }
+    if (value.maker !== device.maker || normalized(value.code) !== normalized(device.code)) return {};
+    const url = officialUrl(value.url, device.maker);
+    const entry = { ...device, links: url ? [['공식 제품 정보', url]] : [] };
+    const photo = value.photo;
+    if (
+      photo &&
+      /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[\w%./()-]+\.(jpg|jpeg|png|webp)$/i.test(
+        photo.uri,
+      ) &&
+      photo.url.startsWith('https://commons.wikimedia.org/wiki/File:') &&
+      photo.licenseUrl.startsWith('https://creativecommons.org/') &&
+      photo.name &&
+      photo.license
+    ) {
+      const preview = new Image();
+      preview.referrerPolicy = 'no-referrer';
+      preview.src = photo.uri;
+      const cancel = () => preview.removeAttribute('src');
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        await preview.decode();
+        entry.source = photo;
+      } catch {
+        /* Keep the verified product page. */
+      } finally {
+        signal.removeEventListener('abort', cancel);
+      }
+    }
+    if (!entry.source && !url)
+      return {
+        candidates: (value.candidates || [])
+          .filter((c) => parseDevice(c)?.maker === device.maker)
+          .slice(0, 3),
+      };
+    return { entry };
+  }
+  return {
+    catalog,
+    lookup,
+    officialUrl,
+    links,
+    classify,
+    review,
+    localSearch,
+    examples,
+    parseDevice,
+    findDevice,
+  };
 })();
 
 // Demo levels govern reading only. Editing is a separate account role.
