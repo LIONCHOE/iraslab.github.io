@@ -403,7 +403,7 @@ async function refresh(target) {
     $('.intro p:last-of-type').textContent = {
       equipment: '장비 보유 여부와 위치를 확인하세요. 담당자 이름을 누르면 연락처가 열립니다.',
       eqadmin: '보유 여부와 담당자 연락처를 수정하고 설명서를 관리하세요.',
-      member: '신입생을 위한 연구실 생활 안내와 연구 자료를 한곳에서 확인하세요.',
+      member: '연구실 생활 안내부터 연구에 필요한 기술자료까지 한곳에서 확인하세요.',
       login: '연구실 계정으로 로그인하면 구성원 전용 자료를 볼 수 있습니다.',
       manage: resourceDemo
         ? '자료별 최소 열람 등급을 지정하세요. 박사과정·교수·행정직원은 전체 자료를 볼 수 있습니다.'
@@ -468,9 +468,8 @@ function library() {
   <span class="meta">${kit.length}개 파일 &nbsp;·&nbsp; ${sizeText(kit.reduce((a, f) => a + f.bytes, 0))}</span></div>
   <div class="kit-files">${kit.map((f) => `<button data-download="${f.id}" aria-label="${esc(f.title)} 다운로드" title="${esc(f.title)}">${esc(shortTitles.get(f.title) || f.title)}</button>`).join('')}</div>
  </div>
- <div class="kit-controls"><button id="steps" aria-expanded="false" aria-controls="guide">단계별 안내 ${icon('chevron')}</button>
- <button class="action" data-download="-1">${icon('download')} ZIP 내려받기</button></div>
- </section><div hidden id="guide"></div>`
+ <button class="action" data-download="-1">${icon('download')} ZIP 내려받기</button>
+ </section>`
       : ''
   }
  <div class="heading between"><h2 class="title">${member ? 'All resources' : 'Manage resources'}</h2>
@@ -478,35 +477,6 @@ function library() {
  </div><div class="between" style="margin-bottom:20px"><div id="pub-type-filters" class="flex flex-wrap gap-2" style="margin:0"></div>
  <label class="search">${icon('search')}<input id="q" type="search" aria-label="자료 검색" placeholder="자료 검색"></label></div>
  <div id="rows" aria-live="polite"></div>`;
-  if (member && !kit.length)
-    content.insertAdjacentHTML(
-      'afterbegin',
-      '<button class="link" id="steps" aria-expanded="false" aria-controls="guide">단계별 안내</button><div hidden id="guide"></div>',
-    );
-  if ($('#steps'))
-    $('#steps').onclick = () => {
-      const g = $('#guide');
-      g.hidden = !g.hidden;
-      $('#steps').setAttribute('aria-expanded', String(!g.hidden));
-      g.innerHTML =
-        '<ol class="steps">' +
-        stages
-          .map(
-            (name, i) =>
-              `<li><span>0${i + 1}</span><div><h3>${name}</h3>${
-                data
-                  .filter((f) => f.step === i + 1)
-                  .map(
-                    (f) =>
-                      `<button class="link" data-download="${f.id}">${esc(f.title)} ${icon('download')}</button>`,
-                  )
-                  .join('') || '등록된 자료가 없습니다.'
-              }</div></li>`,
-          )
-          .join('') +
-        '</ol>';
-    };
-
   $('#q').oninput = list;
   $('#pub-type-filters').innerHTML = categories
     .map(
@@ -552,7 +522,6 @@ function edit(old) {
     <label>자료명<input required maxlength="100" class="field" name="title" value="${esc(old?.title || '')}"></label>
     <label>설명<input required maxlength="180" class="field" name="description" value="${esc(old?.description || '')}"></label>
     ${select('category', '카테고리', categories.slice(1), old?.category)}
-    ${select('step', '안내 단계', stages, stages[(old?.step || 1) - 1])}
     ${resourceDemo ? levelField(old?.minimum) : select('scope', '공개 범위', ['구성원 전용', '전체 공개'], old?.scope)}
     <label><input type="checkbox" name="kit" ${old?.in_kit ? 'checked' : ''}> Starter Kit에 포함</label>
     <label>${old ? '파일 교체 (선택)' : '파일 선택'}<input name="file" type="file" accept=".pdf,.pptx,.docx,.zip" ${old ? '' : 'required'}></label>
@@ -571,7 +540,6 @@ function edit(old) {
         title: fd.get('title').trim(),
         description: fd.get('description').trim(),
         category: fd.get('category'),
-        step: stages.indexOf(fd.get('step')) + 1,
         is_public: !resourceDemo && fd.get('scope') === '전체 공개',
         ...(resourceDemo ? { minimum: fd.get('minimum') } : {}),
         in_kit: fd.has('kit'),

@@ -4,7 +4,6 @@
 // never loads the badminton config or creates a Supabase session.
 const resourceDemo = ['localhost', '127.0.0.1', 'lionchoe.github.io'].includes(location.hostname);
 const categories = ['All', 'Lab Guide', 'Research', 'Software', 'Templates'];
-const stages = ['입실 전', '첫 주', '연구 시작', '첫 세미나'];
 const extensions = ['pdf', 'pptx', 'docx', 'zip'];
 const maxFile = 25 * 1024 * 1024;
 const maxKit = 64 * 1024 * 1024;

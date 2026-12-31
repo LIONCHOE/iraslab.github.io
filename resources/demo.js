@@ -43,7 +43,6 @@ function demoLibrary() {
       title,
       category,
       description,
-      step: [1, 2, 4, 3, 3, 1, 4, 2][i],
       in_kit: i < 4,
       updated_at: '2026-' + date.replace('.', '-'),
       minimum: minLevels[[0, 0, 1, 2, 1, 0, 1, 2][i]],

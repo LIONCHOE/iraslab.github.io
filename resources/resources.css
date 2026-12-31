@@ -183,8 +183,7 @@ body > header nav a[aria-current]:after {
 #pub-type-filters button:not([data-active]):hover {
   background: #f3f6fb;
 }
-#rows,
-.steps {
+#rows {
   border-top: 1px solid var(--line);
 }
 .row {
@@ -195,8 +194,7 @@ body > header nav a[aria-current]:after {
   padding: 19px 4px;
   border-bottom: 1px solid var(--line);
 }
-.row h3,
-.steps h3 {
+.row h3 {
   font-weight: 600;
   font-size: 16px;
   line-height: 1.55;
@@ -258,25 +256,6 @@ body > header nav a[aria-current]:after {
 }
 .tools .icon {
   color: var(--pink);
-}
-#guide {
-  margin: 20px 0;
-}
-.steps li {
-  display: grid;
-  grid-template-columns: 50px 1fr;
-  gap: 6px;
-  padding: 21px 0;
-  border-bottom: 1px solid var(--line);
-}
-.steps li > span {
-  color: var(--pink);
-  font-family: var(--font-serif);
-  font-size: 24px;
-}
-.steps button {
-  margin: 4px 18px 0 0;
-  text-align: left;
 }
 .empty {
   text-align: center;
@@ -521,8 +500,7 @@ dialog .flow {
   }
 }
 
-.row h3,
-.steps h3 {
+.row h3 {
   font-family: var(--font-sans);
 }
 @media (max-width: 580px) {
@@ -570,7 +548,6 @@ dialog .flow {
 }
 .kit-title,
 .kit h2,
-.kit-controls,
 .kit-files {
   display: flex;
   align-items: center;
@@ -622,44 +599,15 @@ dialog .flow {
   margin: 0 11px 4px;
   background: #a8b8c7;
 }
-.kit-controls {
-  gap: 24px;
+.kit .action {
   flex: none;
-}
-.kit-controls .action {
   background: #132b47;
   padding: 12px 18px;
   font-weight: 550;
   letter-spacing: -0.015em;
 }
-.kit-controls .action:hover {
+.kit .action:hover {
   background: #24486d;
-}
-#steps {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 500;
-  font-size: 14px;
-  color: #344a62;
-  min-height: 44px;
-}
-#steps .icon {
-  width: 16px;
-  height: 16px;
-}
-#steps[aria-expanded='true'] .icon {
-  transform: rotate(180deg);
-}
-#steps:hover,
-#steps[aria-expanded='true'] {
-  color: var(--pink);
-}
-#guide {
-  margin: 0;
-}
-#guide .steps {
-  border-top: 0;
 }
 @media (max-width: 800px) {
   .kit {
@@ -667,9 +615,6 @@ dialog .flow {
     align-items: start;
     gap: 12px;
     padding: 20px 0;
-  }
-  .kit-controls {
-    gap: 20px;
   }
 }
 @media (max-width: 580px) {
@@ -694,12 +639,8 @@ dialog .flow {
   .kit-files button + button:before {
     margin: 0 6px 3px;
   }
-  .kit-controls {
-    justify-content: space-between;
+  .kit .action {
     width: 100%;
-    gap: 8px;
-  }
-  .kit-controls .action {
     padding: 11px 16px;
   }
 }
