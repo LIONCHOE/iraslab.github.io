@@ -42,8 +42,10 @@ const documentRules = (() => {
     [ks, ['keysight.com', 'www.keysight.com', 'helpfiles.keysight.com']],
     ['Arduino', ['docs.arduino.cc', 'www.arduino.cc', 'store.arduino.cc']],
     ['Raspberry Pi', ['www.raspberrypi.com', 'raspberrypi.com']],
-    ['Tektronix', ['www.tek.com', 'www.tek.com.cn']],
-    ['Rigol', ['www.rigol.com', 'rigol.com']],
+    ['Tektronix', ['www.tek.com', 'www.tek.com.cn', 'download.tek.com']],
+    ['Rigol', ['www.rigol.com', 'rigol.com', 'int.rigol.com', 'download.rigol.com']],
+    ['Rohde & Schwarz', ['www.rohde-schwarz.com']],
+    ['Anritsu', ['www.anritsu.com']],
     ['Analog Devices', ['www.analog.com', 'analog.com']],
     ['Fluke', ['www.fluke.com', 'fluke.com']],
   ]);
@@ -83,10 +85,81 @@ const documentRules = (() => {
     board('IWR6843ISK', 4),
     board('IWR1843BOOST'),
     board('AWR1843BOOST'),
+    board('AWR2243BOOST'),
     keysight('N9000B', undefined, 'cxa-signal-analyzer-multi-touch-9-khz-26-5-ghz'),
   ];
+  // Published product or series documentation. These links do not imply permission to embed images.
+  const references = [
+    ['Tektronix', 'TDS2024B', 'https://download.tek.com/manual/071181702web.pdf'],
+    ['Tektronix', 'MSO44B', 'https://download.tek.com/datasheet/4SeriesBMSO-Datasheet-EN-48W740160.pdf'],
+    ['Tektronix', 'TBS1052C', 'https://download.tek.com/datasheet/TBS1000C-Datasheet.pdf'],
+    ['Rigol', 'DS1054Z', 'https://int.rigol.com/Images/DS1000ZDataSheetEN_tcm7-3026_tcm7-3026.pdf'],
+    [
+      'Rigol',
+      'DHO804',
+      'https://download.rigol.com/en/Manual/Digital%20Oscilloscope/DHO800/DHO800_DataSheet_EN.pdf',
+    ],
+    [
+      'Rohde & Schwarz',
+      'FPC1000',
+      'https://www.rohde-schwarz.com/us/products/test-and-measurement/benchtop-analyzers/rs-fpc-spectrum-analyzer_63493-542324.html',
+    ],
+    [
+      'Rohde & Schwarz',
+      'RTB2004',
+      'https://www.rohde-schwarz.com/us/products/test-and-measurement/oscilloscopes/rs-rtb2000-oscilloscope_63493-266306.html',
+    ],
+    ['Analog Devices', 'AD9361', 'https://www.analog.com/en/products/ad9361.html'],
+    [
+      'Analog Devices',
+      'ADALM-PLUTO',
+      'https://www.analog.com/en/resources/evaluation-hardware-and-software/evaluation-boards-kits/ADALM-PLUTO.html',
+    ],
+    ['Anritsu', 'MS2720T', 'https://www.anritsu.com/en-US/test-measurement/products/ms2720t'],
+    ['Anritsu', 'MS2090A', 'https://www.anritsu.com/en-GB/test-measurement/products/ms2090a'],
+    ...['87V', '117'].map((code) => [
+      'Fluke',
+      code,
+      'https://www.fluke.com/en-us/product/electrical-testing/digital-multimeters/fluke-' +
+        code.toLowerCase(),
+    ]),
+  ];
+  for (const [maker, code, href] of references)
+    catalog.push({
+      maker,
+      code,
+      links: [
+        [
+          href.endsWith('.pdf')
+            ? '제조사 시리즈 문서 (PDF)'
+            : maker === 'Rohde & Schwarz'
+              ? '공식 시리즈 정보'
+              : '공식 제품 정보',
+          href,
+        ],
+      ],
+    });
   const normalized = (text) => text.normalize('NFKC').toUpperCase();
+  function canonical(text) {
+    return normalized(text)
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/^TI(?=\s|[\/:-])/, 'TEXAS INSTRUMENTS')
+      .replace(/^키사이트/, 'KEYSIGHT')
+      .replace(/^텍사스\s*인스트루먼트/, 'TEXAS INSTRUMENTS')
+      .replace(/^R\s*&\s*S(?=\s|[\/:-])/, 'ROHDE & SCHWARZ')
+      .replace(/^ADI(?=\s)/, 'ANALOG DEVICES');
+  }
+  const modelKey = (text) => canonical(text).replace(/[\s_\/-]+/g, '');
   function lookup(text, filename = false) {
+    if (!filename) {
+      const key = modelKey(text);
+      const known = catalog.find(
+        (c) =>
+          modelKey(c.maker + ' ' + c.code) === key || (/[a-z]/i.test(c.code) && modelKey(c.code) === key),
+      );
+      if (known) return known;
+    }
     const input = normalized(text).replaceAll('_', ' ');
     const makers = [];
     if (/\bKEYSIGHT(?![A-Z])|키사이트/.test(input)) makers.push(ks);
@@ -95,7 +168,9 @@ const documentRules = (() => {
     if (makers.length > 1) return {};
     const maker = makers[0];
     const tokens = input.split(/[^A-Z0-9]+/);
-    const matches = catalog.filter((entry) => tokens.includes(entry.code));
+    const matches = catalog.filter(
+      (entry) => (entry.maker === ks || entry.maker === ti) && tokens.includes(entry.code),
+    );
     const match = matches[0];
     if (matches.length === 1 && (!maker || maker === match.maker)) {
       const compact = input.replace(/[\s_/()-]/g, '');
@@ -198,8 +273,7 @@ const documentRules = (() => {
     return update;
   }
   const localSearch = location.origin === 'http://127.0.0.1:18764';
-  // On public Pages only these previously verified, openly licensed examples are offered.
-  // The PC preview instead looks up these models through the same path as new ones.
+  // Licensed fallback photos. Manufacturer documentation always takes precedence.
   const examples = [
     {
       maker: 'Raspberry Pi',
@@ -226,73 +300,198 @@ const documentRules = (() => {
       },
     },
   ];
-  function parseDevice(text) {
-    const clean = text
-      .normalize('NFKC')
-      .trim()
-      .replace(/\s+/g, ' ')
-      .replace(/^TI\s+/i, ti + ' ')
-      .replace(/^키사이트\s+/, ks + ' ');
-    const maker = [...domains.keys()].find((name) => normalized(clean).startsWith(normalized(name) + ' '));
-    if (!maker) return;
-    const code = clean.slice(maker.length + 1);
-    if (!/^[a-z0-9][a-z0-9 .+-]{0,35}$/i.test(code) || !/[0-9]/.test(code)) return;
-    return { maker, code };
-  }
-  async function findDevice(device, signal) {
-    let value;
-    if (localSearch) {
-      const response = await fetch('/functions/v1/equipment-lookup', {
-        method: 'POST',
-        credentials: 'omit',
-        signal,
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(device),
-      });
-      if (!response.ok) throw Error('조회 지연');
-      value = await response.json();
-    } else {
-      value = examples.find(
-        (item) => item.maker === device.maker && normalized(item.code) === normalized(device.code),
-      );
-      if (!value) return {};
-    }
-    if (value.maker !== device.maker || normalized(value.code) !== normalized(device.code)) return {};
-    const url = officialUrl(value.url, device.maker);
-    const entry = { ...device, links: url ? [['공식 제품 정보', url]] : [] };
-    const photo = value.photo;
-    if (
-      photo &&
-      /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[\w%./()-]+\.(jpg|jpeg|png|webp)$/i.test(
-        photo.uri,
-      ) &&
-      photo.url.startsWith('https://commons.wikimedia.org/wiki/File:') &&
-      photo.licenseUrl.startsWith('https://creativecommons.org/') &&
-      photo.name &&
-      photo.license
-    ) {
-      const preview = new Image();
-      preview.referrerPolicy = 'no-referrer';
-      preview.src = photo.uri;
-      const cancel = () => preview.removeAttribute('src');
-      signal.addEventListener('abort', cancel, { once: true });
-      try {
-        await preview.decode();
-        entry.source = photo;
-      } catch {
-        /* Keep the verified product page. */
-      } finally {
-        signal.removeEventListener('abort', cancel);
+  // Offline index for Pages. Local lookup also discovers new boards from both manufacturers' live indexes.
+  const boardGroups = {
+    uno: 'uno-rev3.jpg uno-r4-minima.png uno-r4-wifi.png uno-q.png uno-mini-limited-edition.png',
+    mega: 'due.png giga-r1-wifi.png',
+    nano: 'nano-33-ble-rev2.jpg nano-33-ble-sense-rev2.jpg nano-33-ble-sense.jpg nano-33-ble.jpg nano-33-iot.jpg nano-esp32.png nano-every.jpg nano-r4.png nano-rp2040-connect.jpg',
+    nicla: 'nicla-sense-env.png nicla-sense-me.png nicla-vision.png nicla-voice.png',
+    pro: 'portenta-h7.png portenta-x8.png',
+  };
+  function manufacturerExample({ maker, code }) {
+    const key = code
+      .toLowerCase()
+      .replace(/\+/g, ' plus ')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .replace(/^uno-r3$/, 'uno-rev3');
+    let path, repo, url;
+    if (maker === 'Arduino') {
+      for (const [family, names] of Object.entries(boardGroups)) {
+        const file = names.split(' ').find((f) => f.split('.')[0] === key);
+        if (!file) continue;
+        path =
+          'content/hardware/' +
+          family +
+          '/boards/' +
+          key +
+          '/datasheet/assets/featured.' +
+          file.split('.')[1];
+        repo = 'arduino/docs-content/main';
+        url = 'https://docs.arduino.cc/hardware/' + key;
       }
     }
-    if (!entry.source && !url)
+    if (maker === 'Raspberry Pi') {
+      const file =
+        '5.jpg 4-model-b.jpg 3-model-b.jpg 3-model-b-plus.jpg 2-model-b.jpg zero.jpg zero-w.jpg zero-2-w.jpg zero-wh.jpg zero-2-wh.png pico.png pico-w.png pico-2.png pico-2-w.png'
+          .split(' ')
+          .find((f) => f.split('.')[0] === key);
+      if (file) {
+        path = 'documentation/asciidoc/computers/raspberry-pi/images/' + file;
+        repo = 'raspberrypi/documentation/master';
+        url = [
+          '5',
+          '4-model-b',
+          'zero-2-w',
+          'zero-w',
+          'zero',
+          '3-model-b',
+          '3-model-b-plus',
+          '2-model-b',
+        ].includes(key)
+          ? 'https://www.raspberrypi.com/products/raspberry-pi-' + key + '/'
+          : key.startsWith('pico')
+            ? 'https://www.raspberrypi.com/products/raspberry-pi-' + key.replace(/-w$/, '') + '/'
+            : 'https://www.raspberrypi.com/documentation/computers/raspberry-pi.html';
+      }
+    }
+    if (!path) return;
+    return {
+      maker,
+      code,
+      url,
+      photo: {
+        origin: 'manufacturer',
+        uri: 'https://raw.githubusercontent.com/' + repo + '/' + path,
+        name: maker,
+        url: 'https://github.com/' + repo.replace(/\/([^/]+)$/, '/blob/$1') + '/' + path,
+        license: 'CC BY-SA 4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+      },
+    };
+  }
+  function parseDevice(text) {
+    const known = lookup(text);
+    if (known.code) return { maker: known.maker, code: known.code };
+    const clean = canonical(text);
+    const maker = [...domains.keys()].find((name) => clean.startsWith(normalized(name) + ' '));
+    if (!maker) return;
+    const code = clean.slice(maker.length + 1).replace(/^[/:-]\s*/, '');
+    if (
+      !/^[a-z0-9][a-z0-9 .+-]{0,35}$/i.test(code) ||
+      (!/\d/.test(code) && !['Arduino', 'Raspberry Pi'].includes(maker))
+    )
+      return;
+    if (catalog.some((entry) => modelKey(entry.code) === modelKey(code) && entry.maker !== maker)) return;
+    return { maker, code };
+  }
+  function trustedPhoto(p, device) {
+    if (!p || typeof p.uri !== 'string' || typeof p.name !== 'string' || !p.name) return false;
+    if (p.origin === 'private')
+      return (
+        localSearch &&
+        p.name === device.maker &&
+        /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(p.uri)
+      );
+    if (!p.license || !p.licenseUrl?.startsWith('https://creativecommons.org/') || !p.url) return false;
+    if (p.origin === 'manufacturer') {
+      const repo = {
+        Arduino: 'arduino/docs-content/main/content/hardware/',
+        'Raspberry Pi': 'raspberrypi/documentation/master/documentation/asciidoc/',
+      }[device.maker];
+      return (
+        repo &&
+        p.uri.startsWith('https://raw.githubusercontent.com/' + repo) &&
+        !p.uri.includes('..') &&
+        /\.(jpg|png)$/i.test(p.uri) &&
+        p.url ===
+          p.uri
+            .replace('raw.githubusercontent.com', 'github.com')
+            .replace('/main/', '/blob/main/')
+            .replace('/master/', '/blob/master/')
+      );
+    }
+    return (
+      !p.origin &&
+      /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[\w%./()-]+\.(jpg|jpeg|png|webp)$/i.test(
+        p.uri,
+      ) &&
+      p.url.startsWith('https://commons.wikimedia.org/wiki/File:')
+    );
+  }
+  async function decodePhoto(photo, signal) {
+    signal.throwIfAborted();
+    const preview = new Image();
+    preview.referrerPolicy = 'no-referrer';
+    const cancel = () => preview.removeAttribute('src');
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      preview.src = photo.uri;
+      await preview.decode();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+  async function findDevice(device, signal) {
+    const same = (item) => item?.maker === device.maker && normalized(item.code) === normalized(device.code);
+    const known = lookup(device.maker + ' ' + device.code);
+    const manufacturer = manufacturerExample(device);
+    const fallback = examples.find(same);
+    let value,
+      failed = false;
+    if (localSearch) {
+      try {
+        const response = await fetch('/functions/v1/equipment-lookup', {
+          method: 'POST',
+          credentials: 'omit',
+          signal,
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(device),
+        });
+        if (!response.ok) throw Error('provider');
+        const hit = await response.json();
+        if (same(hit)) {
+          value = hit;
+          failed = !!hit.incomplete;
+        }
+      } catch {
+        signal.throwIfAborted();
+        failed = true;
+      }
+    }
+    const entry = { ...device, ...(known.code ? known : {}), links: known.code ? [...known.links] : [] };
+    const sources = [manufacturer, value, fallback];
+    for (const item of sources) {
+      const url = officialUrl(item?.url, device.maker);
+      if (url && !entry.links.length) entry.links.push(['공식 제품 정보', url]);
+    }
+    // Manual images stay on the equipment record. An automatic lookup never overwrites them.
+    const photos = [value?.photo, manufacturer?.photo, fallback?.photo].filter((photo) =>
+      trustedPhoto(photo, device),
+    );
+    const rank = (photo) => (photo.origin === 'private' ? 0 : photo.origin === 'manufacturer' ? 1 : 2);
+    const seen = new Set();
+    for (const photo of photos.sort((a, b) => rank(a) - rank(b))) {
+      if (seen.has(photo.uri) || (entry.photo != null && !photo.origin)) continue;
+      seen.add(photo.uri);
+      if (await decodePhoto(photo, signal)) {
+        entry.source = photo;
+        break;
+      }
+    }
+    if (!entry.source && !entry.links.length) {
+      if (failed && !value?.candidates?.length) throw Error('조회 지연');
       return {
-        candidates: (value.candidates || [])
+        candidates: (value?.candidates || [])
           .filter((c) => parseDevice(c)?.maker === device.maker)
           .slice(0, 3),
       };
-    return { entry };
+    }
+    return { entry, failed };
   }
   return {
     catalog,

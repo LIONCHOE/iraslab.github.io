@@ -131,7 +131,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
   } = documentRules;
   const deviceInfo = (e) => e.match || lookup(e.model);
   const credit = (photo, family = false) =>
-    `<span class="photo-credit"><a class="credit" data-source target="_blank" rel="noopener noreferrer" href="${esc(photo.url)}">${photo.license ? '사진' : family ? '제품군 예시 사진 (IWR6843ISK)' : '예시 사진'} · ${esc(photo.name)} ↗</a>${photo.license ? ` · <a class="credit" href="${esc(photo.licenseUrl)}" target="_blank" rel="noopener noreferrer">${esc(photo.license)}</a>` : ''}</span>`;
+    photo.origin === 'private'
+      ? `<span class="photo-credit">제조사 사진 · 로컬 원본 · Courtesy of ${esc(photo.name)}</span>`
+      : `<span class="photo-credit"><a class="credit" data-source target="_blank" rel="noopener noreferrer" href="${esc(photo.url)}">${photo.origin === 'manufacturer' ? '제조사 사진' : photo.license ? '공개 사진' : family ? '제품군 예시 사진 (IWR6843ISK)' : '예시 사진'} · ${esc(photo.name)} ↗</a>${photo.license ? ` · <a class="credit" href="${esc(photo.licenseUrl)}" target="_blank" rel="noopener noreferrer">${esc(photo.license)}</a>` : ''}</span>`;
   const samplePhoto = (e) => {
     const entry = deviceInfo(e);
     if (entry.source) return entry.source;
@@ -435,7 +437,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
  <div class="pair">${input('title', '장비명', true)}
  <label>제조사 / 모델명<input class="field" name="model" list="eq-models" required maxlength="52" autocomplete="off" placeholder="예: Keysight E5063A" value="${esc(e?.model || '')}"></label></div>
  <datalist id="eq-models">${[...catalog, ...examples].map(({ maker, code }) => `<option value="${maker} ${code}"></option>`).join('')}</datalist>
- <p class="lookup-mode">${localSearch ? '자동 조회 · 제조사와 모델명만 Wikidata와 Wikimedia Commons에 보냅니다.' : '개인 체험 · 미리 확인한 모델만 자동으로 연결됩니다.'}</p>
+ <p class="lookup-mode">${localSearch ? '제조사 사진 우선 · 공개 검색에는 제조사와 모델명만 사용합니다.' : '개인 체험 · 공개 가능한 제조사 사진을 우선 표시합니다.'}</p>
  <div id="model-match" aria-live="polite"></div>
  <details class="eq-overrides" ${e?.external || image ? 'open' : ''}>
  <summary>사진 변경 · 공식 링크 추가</summary>
@@ -555,7 +557,11 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           ? credit(photo, entry.family)
           : pending
             ? '제품 정보와 사진을 확인하고 있습니다.'
-            : '자동 사진 없음 · 직접 사진을 추가할 수 있습니다.';
+            : !model.value.trim()
+              ? '아래 모델로 시험해 보세요.'
+              : entry.links?.length
+                ? '표시할 사진이 없습니다. 제조사 자료를 확인하거나 사진을 추가하세요.'
+                : '사진을 직접 추가할 수도 있습니다.';
       const choices = !model.value.trim() ? examples : catalog.filter((c) => c.maker === entry.maker);
       const heading = entry.code
         ? entry.maker + ' ' + entry.code
@@ -566,7 +572,9 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         <div><strong>${esc(heading)}</strong><small>${caption}</small>
         ${!pending && !entry.code && choices.length && !candidates.length ? `<div class="model-options">${choices.map(({ maker, code }) => `<button type="button" data-model="${code}">${entry.maker ? code : maker + ' ' + code}</button>`).join('')}</div>` : ''}
         ${candidates.length ? `<div class="model-options">${candidates.map((name) => `<button type="button" data-candidate="${esc(name)}">${esc(name)}</button>`).join('')}</div>` : ''}
-        ${links(entry)}${found && !entry.links.length ? '<small>공식 주소 미확인 · 직접 추가할 수 있습니다.</small>' : ''}</div>`;
+        ${links(entry)}${found && !entry.links.length ? '<small>공식 주소 미확인 · 직접 추가할 수 있습니다.</small>' : ''}
+        ${entry.code && pending ? '<small>제조사 자료 조회 중…</small>' : ''}
+        ${entry.code && !pending && status && !photo ? `<small>${esc(status)}</small>` : ''}</div>`;
       reset.hidden = !image;
     }
     match.onclick = (event) => {
@@ -581,7 +589,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       status = '';
       candidates = [];
       const device = parseDevice(model.value);
-      if (!device || found || lookup(model.value).code) return;
+      if (!device || (found?.source?.origin && found.links.length)) return;
       const active = new AbortController();
       controller = active;
       pending = true;
@@ -594,13 +602,22 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
               AbortSignal.any([active.signal, AbortSignal.timeout(12000)]),
             );
             if (active.signal.aborted) return;
-            found = result.entry;
+            if (result.entry) {
+              const previous = found;
+              found = result.entry;
+              if (!found.source && previous?.source) found.source = previous.source;
+              if (!found.links.length && previous?.links.length) found.links = previous.links;
+            }
             candidates = result.candidates || [];
-            status = candidates.length
-              ? '모델을 선택하세요'
-              : localSearch
-                ? '일치하는 공식 자료를 찾지 못했습니다.'
-                : '체험 목록에 없는 모델입니다.';
+            status = result.entry
+              ? result.failed
+                ? '외부 조회 지연 · 기존 정보 유지'
+                : ''
+              : candidates.length
+                ? '모델을 선택하세요'
+                : localSearch
+                  ? '일치하는 공식 자료를 찾지 못했습니다.'
+                  : '체험 목록에 없는 모델입니다.';
           } catch {
             if (!active.signal.aborted) status = '조회에 실패했습니다. 직접 등록할 수 있습니다.';
           } finally {
