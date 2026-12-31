@@ -558,8 +558,9 @@ const juniorAffiliations = ['인턴', '석사과정'];
 const seniorAffiliation = (value) => ['박사과정', '교수'].includes(value);
 let accountAccess = false;
 function affiliationField(value) {
+  const options = value ? affiliations : ['소속 미지정', ...affiliations];
   return (
-    select('affiliation', '소속', role === 'owner' ? affiliations : juniorAffiliations, value) +
+    select('affiliation', '소속', role === 'owner' ? options : juniorAffiliations, value) +
     '<p class="hint">박사과정·교수에게 자료 관리와 인턴·석사과정 계정 관리 권한이 자동으로 부여됩니다.</p>'
   );
 }
@@ -697,7 +698,7 @@ async function loadEquipment() {
   if (!response.ok) throw Error('equipment samples');
   renderEquipment = createEquipmentDemo(await response.json());
 }
-function resourceTabs(canEdit, canEditEquipment) {
+function resourceTabs(canEdit, canEditEquipment, badminton) {
   const tabs = [['member', 'Documents']];
   if (resourceDemo) tabs.push(['equipment', 'Equipment']);
   if (canEdit) tabs.push(['manage', '자료 관리']);
@@ -707,6 +708,9 @@ function resourceTabs(canEdit, canEditEquipment) {
     'beforebegin',
     `<nav id="subnav" aria-label="자료실 메뉴" class="container-page resource-tabs">
     ${tabs.map(([id, label]) => `<button data-view="${id}" ${view === id ? 'aria-current="page"' : ''} ${id === 'manage' ? 'class="eq-manage"' : ''}>${label}</button>`).join('')}
+  ${badminton ? (resourceDemo
+      ? '<button id="league-access">배드민턴 관리</button>'
+      : '<a id="league-access" href="../badminton/?organize">배드민턴 관리 ↗</a>') : ''}
   </nav>`,
   );
 }
@@ -740,7 +744,7 @@ async function refresh(target) {
       view = target;
     }
     if (view === 'accounts') {
-      const accountsList = await backend.accounts();
+      const accountsList = await backend.accounts(role);
       if (request !== refreshId) return;
       users = accountsList;
     }
@@ -772,7 +776,7 @@ async function refresh(target) {
         'beforeend',
         `<div class="user">${icon('person')} ${state.affiliation && role === 'member' ? esc(state.affiliation) : roleNames[role]}<button id="logout">로그아웃</button></div>`,
       );
-    if (role && (resourceDemo || canEdit)) resourceTabs(canEdit, canEditEquipment);
+    if (role && (resourceDemo || canEdit || state.badminton)) resourceTabs(canEdit, canEditEquipment, state.badminton);
     if (view === 'equipment' || view === 'eqadmin') renderEquipment();
     else if (view === 'login') signIn(state.signedIn);
     else if (view === 'accounts') accounts();
@@ -907,6 +911,17 @@ function edit(old) {
   );
   if (resourceDemo) documentRules.review(modal.querySelector('[name=file]'));
 }
+function leaguePermission(a) {
+  if (role !== 'owner') return '';
+  if (a.original_organizer) return '<p class="hint">기존 배드민턴 개설자의 권한은 별도로 유지됩니다.</p>';
+  const unavailable = !a.badminton && (!a.active || !a.confirmed || a.pending);
+  return `<label class="league-permission">
+    <input type="checkbox" name="badminton" ${a.badminton ? 'checked' : ''} ${unavailable ? 'disabled' : ''}>
+    <span>배드민턴 관리<small>${unavailable
+      ? '계정이 활성화되고 인증이 끝나면 지정할 수 있습니다.'
+      : '모임을 개설하고 본인 모임의 점수 입력, 마감, 취소를 관리합니다.'}</small></span>
+  </label>`;
+}
 function accounts() {
   const scope = role === 'owner'
     ? '소속과 관리자 권한을 지정할 수 있습니다. 박사과정·교수는 자료 및 인턴·석사과정 계정을 관리합니다.'
@@ -914,13 +929,14 @@ function accounts() {
   content.innerHTML = `<div class="heading between"><h2 class="title">Lab members</h2>
     <div class="flow">
     <button class="action" id="invite">구성원 초대</button></div></div>
-    <p class="hint">${resourceDemo ? '체험 계정의 변경은 새로고침하면 초기화됩니다.' : '배드민턴 권한은 바뀌지 않습니다. 기존 연구실 계정은 초대 없이 등록할 수 있습니다.'}</p>
+    <p class="hint">${resourceDemo ? '체험 계정의 변경은 새로고침하면 초기화됩니다.' : '기존 연구실 계정은 초대 없이 등록할 수 있습니다.'}</p>
     <button class="link" id="register">기존 계정 등록</button>
     <p class="hint">${scope}</p>
     <div id="rows">${users
       .map(
         (a, i) => `<article class="row account">
-    <div><h3>${esc(a.email)}</h3><p class="meta">${esc(a.affiliation || '소속 미지정')}</p></div><span class="meta">${roleNames[a.role]}${a.role !== 'owner' && seniorAffiliation(a.affiliation) ? ' · 자료 및 계정 관리' : ''}</span>
+    <div><h3>${esc(a.email)}</h3><p class="meta">${esc(a.affiliation || '소속 미지정')}</p>
+    ${role === 'owner' && (a.badminton || a.original_organizer) ? `<span class="league-grant">${a.original_organizer ? '기존 배드민턴 개설자' : a.active ? '배드민턴 관리' : '배드민턴 관리 중지'}</span>` : ''}</div><span class="meta">${roleNames[a.role]}${a.role !== 'owner' && seniorAffiliation(a.affiliation) ? ' · 자료 및 계정 관리' : ''}</span>
     <span class="meta">${!a.active ? '회수됨' : a.confirmed ? '사용 중' : '초대 중'}</span>
     <div class="tools">${a.role === 'owner' ? '' : `<button data-role="${i}">권한 설정</button><button data-revoke="${i}">${a.active ? '회수' : '복구'}</button>`}</div></article>`,
       )
@@ -945,7 +961,9 @@ document.addEventListener('click', (e) => {
   if (!button || button.closest('dialog') || busy) return;
   const d = button.dataset;
   const file = data.find((f) => f.id === (d.edit || d.delete));
-  if (d.view) run(() => refresh(d.view));
+  if (resourceDemo && button.id === 'league-access')
+    notice('배드민턴 관리 권한이 있습니다. 체험판에서는 실제 모임을 개설하지 않습니다.');
+  else if (d.view) run(() => refresh(d.view));
   else if (d.login)
     run(async () => {
       await backend.login(d.login === 'student' ? $('#demo-profile').value : d.login);
@@ -988,15 +1006,12 @@ document.addEventListener('click', (e) => {
     const a = users[d.role];
     showModal(
       '권한 설정',
-      `<p>${esc(a.email)}</p>${affiliationField(a.affiliation || '인턴')}${role === 'owner' ? select('role', '자료실 권한', ['구성원', '자료실 관리자'], roleNames[a.role]) : ''}`,
+      `<p>${esc(a.email)}</p>${affiliationField(a.affiliation)}${role === 'owner' ? select('role', '자료실 권한', ['구성원', '자료실 관리자'], roleNames[a.role]) : ''}${leaguePermission(a)}`,
       '적용',
-      (fd) =>
-        backend.setAccount(
-          a.email,
-          fd.get('role') === '구성원' ? 'member' : 'manager',
-          a.active,
-          fd.get('affiliation'),
-        ),
+      (fd) => role === 'owner'
+        ? backend.updatePermissions(a, fd.get('role') === '자료실 관리자' ? 'manager' : 'member',
+            fd.get('affiliation') === '소속 미지정' ? null : fd.get('affiliation'), fd.has('badminton'))
+        : backend.setAccount(a.email, 'member', a.active, fd.get('affiliation')),
     );
   } else if (d.revoke && accountAccess && users[d.revoke]) {
     const a = users[d.revoke];

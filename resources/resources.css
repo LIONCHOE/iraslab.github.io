@@ -836,3 +836,37 @@ button:disabled {
     grid-column: span 3;
   }
 }
+
+.league-permission {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 0 4px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.league-permission input {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  flex: none;
+  accent-color: var(--pink);
+}
+.league-permission small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  color: #48617a;
+}
+.league-grant, #subnav.resource-tabs #league-access {
+  color: #a60751;
+  font-weight: 600;
+}
+.league-grant {
+  font-size: 13px;
+}
+#subnav.resource-tabs #league-access {
+  grid-column: 1 / -1;
+  line-height: 44px;
+  text-align: center;
+}

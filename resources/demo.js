@@ -67,7 +67,7 @@ function demoLibrary() {
     },
     async read() {
       const role = approved(current) ? current.role : null;
-      return { role, affiliation: current?.affiliation, signedIn: !!role, rows: rows.filter(canRead) };
+      return { role, badminton: !!role && !!current.badminton, affiliation: current?.affiliation, signedIn: !!role, rows: rows.filter(canRead) };
     },
     async login(key) {
       current = people.find((a) => a.key === key && approved(a)) || null;
@@ -120,6 +120,15 @@ function demoLibrary() {
         active: true,
         confirmed: false,
       });
+    },
+    async updatePermissions(a, level, affiliation, badminton) {
+      requireAccess(true);
+      const user = people.find((p) => p.key === a.key);
+      if (current.role !== 'owner' || !user || user === current || user.role === 'owner' ||
+          !!user.badminton !== !!a.badminton ||
+          (badminton && !user.badminton && (!approved(user) || user.pending))) throw Error('denied');
+      await this.setAccount(user.email, level, user.active, affiliation);
+      user.badminton = badminton;
     },
     async setAccount(email, level, active, affiliation) {
       requireAccess(true);

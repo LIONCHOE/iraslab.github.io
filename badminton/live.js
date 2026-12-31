@@ -140,7 +140,7 @@
       $('#host-prepare').hidden=!hostUser||!!ready;
       if(accountId && !hostUser){
         $('#host-phase').textContent=profileState==='pending'?'권한 확인 중':'개설 권한을 확인하세요';
-        $('#host-next').textContent=profileState==='pending'?'':profileState==='denied'?'등록된 개설자 계정으로 로그인해 주세요.':'새로고침 후에도 경기 준비 화면이 보이지 않으면 연구실 관리자에게 Supabase 프로젝트 상태 확인을 요청해 주세요.';
+        $('#host-next').textContent=profileState==='pending'?'':profileState==='denied'?'배드민턴 관리 권한이 있는 계정으로 로그인해 주세요.':'새로고침 후에도 경기 준비 화면이 보이지 않으면 연구실 관리자에게 Supabase 프로젝트 상태 확인을 요청해 주세요.';
         return;
       }
       if(stale && hostUser){
@@ -176,7 +176,7 @@
         profileState=error?'error':'denied';
       }else{
         hostUser=user;
-        panel.hidden=!!data.alias;
+        panel.hidden=!!data.alias || !!data.delegated;
         if(data.alias)$('#host-email').textContent='로그인 아이디 · '+data.alias;
       }
       const returnMeeting = params.get('returnMeeting');

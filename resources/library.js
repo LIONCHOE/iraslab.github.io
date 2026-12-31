@@ -51,8 +51,9 @@ async function resourceBackend() {
       const { session } = await checked(client.auth.getSession());
       const role = session && !session.user.is_anonymous ? await rpc('resource_role') : null;
       const affiliation = role ? await rpc('resource_affiliation') : null;
+      const badminton = !!role && !!(await rpc('league_organizer_profile').catch(() => null));
       const rows = await checked(files().select('*').order('updated_at', { ascending: false }));
-      return { role, affiliation, signedIn: !!session && !session.user.is_anonymous, rows };
+      return { role, affiliation, badminton, signedIn: !!session && !session.user.is_anonymous, rows };
     },
     observe(fn) {
       client.auth.onAuthStateChange((event) => {
@@ -101,7 +102,12 @@ async function resourceBackend() {
       await checked(current(files().delete(), f).select('id').single());
       return cleanup(f.object_name);
     },
-    accounts: () => rpc('resource_member_list'),
+    accounts: (role) => rpc(role === 'owner' ? 'resource_account_permissions' : 'resource_member_list'),
+    updatePermissions: (a, level, affiliation, badminton) =>
+      rpc('resource_update_permissions', {
+        target_uid: a.uid, address: a.email, new_role: level, target_affiliation: affiliation,
+        allow_badminton: badminton, previous_badminton: !!a.badminton,
+      }),
     invite: (email, affiliation) =>
       checked(client.functions.invoke('resource-invite', { body: { email, affiliation } })),
     setAccount: (address, role, enabled, affiliation) =>
