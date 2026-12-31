@@ -50,8 +50,9 @@ async function resourceBackend() {
     async read() {
       const { session } = await checked(client.auth.getSession());
       const role = session && !session.user.is_anonymous ? await rpc('resource_role') : null;
+      const affiliation = role ? await rpc('resource_affiliation') : null;
       const rows = await checked(files().select('*').order('updated_at', { ascending: false }));
-      return { role, signedIn: !!session && !session.user.is_anonymous, rows };
+      return { role, affiliation, signedIn: !!session && !session.user.is_anonymous, rows };
     },
     observe(fn) {
       client.auth.onAuthStateChange((event) => {
@@ -100,9 +101,11 @@ async function resourceBackend() {
       await checked(current(files().delete(), f).select('id').single());
       return cleanup(f.object_name);
     },
-    accounts: () => rpc('resource_accounts'),
-    invite: (email) => checked(client.functions.invoke('resource-invite', { body: { email } })),
-    setAccount: (address, role, enabled) => rpc('resource_set_account', { address, new_role: role, enabled }),
+    accounts: () => rpc('resource_member_list'),
+    invite: (email, affiliation) =>
+      checked(client.functions.invoke('resource-invite', { body: { email, affiliation } })),
+    setAccount: (address, role, enabled, affiliation) =>
+      rpc('resource_assign_member', { address, new_role: role, enabled, target_affiliation: affiliation ?? null }),
   };
 }
 

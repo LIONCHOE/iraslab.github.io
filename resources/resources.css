@@ -793,3 +793,46 @@ button:disabled {
 .account h3 {
   overflow-wrap: anywhere;
 }
+
+/* Shared navigation for the connected library and the example accounts. */
+#subnav.resource-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 22px;
+  margin: 0 auto 24px;
+  border-bottom: 1px solid var(--line);
+}
+#subnav.resource-tabs button {
+  color: #48617a;
+  font-weight: 550;
+  line-height: 44px;
+  border-bottom: 3px solid transparent;
+  white-space: nowrap;
+}
+#subnav.resource-tabs .eq-manage {
+  margin-left: auto;
+}
+#subnav.resource-tabs button[aria-current] {
+  color: #122d49;
+  border-bottom-color: var(--pink);
+}
+@media (max-width: 640px) {
+  #subnav.resource-tabs {
+    gap: 0 12px;
+    font-size: 13px;
+  }
+  #subnav.resource-tabs:has([data-view='accounts']):has([data-view='eqadmin']) {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+  }
+  #subnav.resource-tabs:has([data-view='accounts']):has([data-view='eqadmin']) button {
+    grid-column: span 2;
+    margin: 0;
+    text-align: center;
+  }
+  #subnav.resource-tabs:has([data-view='accounts']):has([data-view='eqadmin']) button:nth-child(-n+2) {
+    grid-column: span 3;
+  }
+}

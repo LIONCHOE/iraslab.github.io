@@ -31,18 +31,20 @@ Deno.serve(async (request: Request) => {
         },
         body: JSON.stringify(body),
       });
-    const allowed = await rpc('resource_role', {});
-    if (!allowed.ok || (await allowed.json()) !== 'owner') return reply(403);
-    const { email } = await request.json();
-    if (typeof email !== 'string' || email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    const { email, affiliation } = await request.json();
+    if (typeof email !== 'string' || email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
+      || !['인턴','석사과정','박사과정','교수','행정직원'].includes(affiliation))
       return reply(400);
+    const target = { address: email, target_affiliation: affiliation };
+    const allowed = await rpc('resource_invite_allowed', target);
+    if (!allowed.ok || (await allowed.json()) !== true) return reply(403);
     const sent = await fetch(url + '/auth/v1/invite?redirect_to=' + encodeURIComponent(redirect), {
       method: 'POST',
       headers: { apikey: service, Authorization: 'Bearer ' + service, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),
     });
     if (!sent.ok) return reply(409);
-    const assigned = await rpc('resource_set_account', { address: email, new_role: 'member', enabled: true });
+    const assigned = await rpc('resource_assign_member', { ...target, new_role: 'member', enabled: true });
     return reply(assigned.ok ? 200 : 424);
   } catch {
     return reply(502);

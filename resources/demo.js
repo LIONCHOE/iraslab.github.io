@@ -52,9 +52,12 @@ function demoLibrary() {
       sample,
     };
   });
-  function requireRole(...roles) {
-    if (!approved(current) || !roles.includes(current.role)) throw Error('denied');
+  function requireAccess(accounts = false) {
+    const explicit = current?.role === 'owner' || (!accounts && current?.role === 'manager');
+    if (!approved(current) || current.pending || (!explicit && !seniorAffiliation(current.affiliation)))
+      throw Error('denied');
   }
+  const junior = (account) => account.role === 'member' && juniorAffiliations.includes(account.affiliation);
   return {
     canRead,
     profiles() {
@@ -78,7 +81,7 @@ function demoLibrary() {
       return f.sample;
     },
     async save(old, fields, file) {
-      requireRole('owner', 'manager');
+      requireAccess();
       if (!minLevels.includes(fields.minimum) || fields.is_public || (old && !rows.includes(old))) {
         fail('열람 등급을 확인하세요.');
       }
@@ -95,18 +98,20 @@ function demoLibrary() {
       return true;
     },
     async remove(f) {
-      requireRole('owner', 'manager');
+      requireAccess();
       if (!rows.includes(f)) throw Error('missing');
       rows.splice(rows.indexOf(f), 1);
       return true;
     },
     async accounts() {
-      requireRole('owner');
-      return people;
+      requireAccess(true);
+      return people.filter(a => current.role === 'owner' || junior(a)).map(a => ({ ...a }));
     },
     async invite(email, affiliation) {
-      requireRole('owner');
-      if (!affiliations.includes(affiliation)) fail('소속을 선택하세요.');
+      requireAccess(true);
+      if (!affiliations.includes(affiliation) ||
+          (current.role !== 'owner' && !juniorAffiliations.includes(affiliation))) fail('소속을 확인하세요.');
+      if (people.some(a => a.email.toLowerCase() === email.trim().toLowerCase())) fail('이미 등록된 계정입니다.');
       people.push({
         key: crypto.randomUUID(),
         email,
@@ -117,8 +122,12 @@ function demoLibrary() {
       });
     },
     async setAccount(email, level, active, affiliation) {
-      requireRole('owner');
-      const user = people.find((a) => a.email === email);
+      requireAccess(true);
+      email = email.trim().toLowerCase();
+      const user = people.find((a) => a.email.toLowerCase() === email);
+      if (user === current || (current.role !== 'owner' &&
+          ((user && !junior(user)) || level !== 'member' || !juniorAffiliations.includes(affiliation))))
+        throw Error('denied');
       if (
         user?.role === 'owner' ||
         !['member', 'manager'].includes(level) ||

@@ -554,10 +554,13 @@ function levelField(minimum) {
     '<p class="hint">석사과정은 인턴 자료까지, 박사과정·교수·행정직원은 모든 자료를 볼 수 있습니다.</p>'
   );
 }
+const juniorAffiliations = ['인턴', '석사과정'];
+const seniorAffiliation = (value) => ['박사과정', '교수'].includes(value);
+let accountAccess = false;
 function affiliationField(value) {
   return (
-    select('affiliation', '소속', affiliations, value) +
-    '<p class="hint">박사과정·교수·행정직원은 전체 열람이 가능합니다. 편집은 지정된 관리자만 할 수 있습니다.</p>'
+    select('affiliation', '소속', role === 'owner' ? affiliations : juniorAffiliations, value) +
+    '<p class="hint">박사과정·교수에게 자료 관리와 인턴·석사과정 계정 관리 권한이 자동으로 부여됩니다.</p>'
   );
 }
 let refreshId = 0;
@@ -694,15 +697,15 @@ async function loadEquipment() {
   if (!response.ok) throw Error('equipment samples');
   renderEquipment = createEquipmentDemo(await response.json());
 }
-function equipmentTabs(canEdit) {
-  const tabs = [
-    ['member', 'Documents'],
-    ['equipment', 'Equipment'],
-  ];
-  if (canEdit) tabs.push(['manage', '자료 관리'], ['eqadmin', '장비 관리']);
+function resourceTabs(canEdit, canEditEquipment) {
+  const tabs = [['member', 'Documents']];
+  if (resourceDemo) tabs.push(['equipment', 'Equipment']);
+  if (canEdit) tabs.push(['manage', '자료 관리']);
+  if (resourceDemo && canEditEquipment) tabs.push(['eqadmin', '장비 관리']);
+  if (accountAccess) tabs.push(['accounts', '계정 관리']);
   content.insertAdjacentHTML(
     'beforebegin',
-    `<nav id="subnav" aria-label="자료실 메뉴" class="container-page">
+    `<nav id="subnav" aria-label="자료실 메뉴" class="container-page resource-tabs">
     ${tabs.map(([id, label]) => `<button data-view="${id}" ${view === id ? 'aria-current="page"' : ''} ${id === 'manage' ? 'class="eq-manage"' : ''}>${label}</button>`).join('')}
   </nav>`,
   );
@@ -711,6 +714,7 @@ async function refresh(target) {
   document.getElementById('subnav')?.remove();
   const request = ++refreshId;
   role = null;
+  accountAccess = false;
   data = [];
   users = [];
   cat = 'All';
@@ -720,15 +724,17 @@ async function refresh(target) {
     const state = await backend.read();
     if (request !== refreshId) return;
     role = state.role;
-    const canEdit = role === 'manager' || role === 'owner';
+    const canEditEquipment = role === 'manager' || role === 'owner';
+    accountAccess = role === 'owner' || (!!role && seniorAffiliation(state.affiliation));
+    const canEdit = canEditEquipment || accountAccess;
     view = !role
       ? 'login'
-      : target === 'accounts' && role === 'owner'
+      : target === 'accounts' && accountAccess
         ? 'accounts'
         : target === 'manage' && canEdit
           ? 'manage'
           : 'member';
-    if (resourceDemo && role && (target === 'equipment' || (target === 'eqadmin' && canEdit))) {
+    if (resourceDemo && role && (target === 'equipment' || (target === 'eqadmin' && canEditEquipment))) {
       await loadEquipment();
       if (request !== refreshId) return;
       view = target;
@@ -764,20 +770,13 @@ async function refresh(target) {
     if (role)
       $('.intro').insertAdjacentHTML(
         'beforeend',
-        `<div class="user">${icon('person')} ${resourceDemo && role === 'member' ? esc(state.affiliation) : roleNames[role]}<button id="logout">로그아웃</button></div>`,
+        `<div class="user">${icon('person')} ${state.affiliation && role === 'member' ? esc(state.affiliation) : roleNames[role]}<button id="logout">로그아웃</button></div>`,
       );
-    if (resourceDemo && role && view !== 'accounts') equipmentTabs(canEdit);
+    if (role && (resourceDemo || canEdit)) resourceTabs(canEdit, canEditEquipment);
     if (view === 'equipment' || view === 'eqadmin') renderEquipment();
     else if (view === 'login') signIn(state.signedIn);
     else if (view === 'accounts') accounts();
-    else {
-      library();
-      if (!resourceDemo && canEdit && view === 'member')
-        content.insertAdjacentHTML(
-          'afterbegin',
-          '<div class="utility"><button class="link" data-view="manage">자료 관리</button></div>',
-        );
-    }
+    else library();
     window.scrollTo(0, 0);
   } catch {
     if (request !== refreshId) return;
@@ -824,7 +823,7 @@ function library() {
       : ''
   }
  <div class="heading between"><h2 class="title">${member ? 'All resources' : 'Manage resources'}</h2>
- ${member ? '' : `<div class="flow"><button class="link" data-view="member">자료실</button>${role === 'owner' ? '<button class="action secondary" data-view="accounts">계정 관리</button>' : ''}<button class="action" id="add">${icon('plus')} 자료 등록</button></div>`}
+ ${member ? '' : `<div class="flow"><button class="action" id="add">${icon('plus')} 자료 등록</button></div>`}
  </div><div class="between" style="margin-bottom:20px"><div id="pub-type-filters" class="flex flex-wrap gap-2" style="margin:0"></div>
  <label class="search">${icon('search')}<input id="q" type="search" aria-label="자료 검색" placeholder="자료 검색"></label></div>
  <div id="rows" aria-live="polite"></div>`;
@@ -909,15 +908,19 @@ function edit(old) {
   if (resourceDemo) documentRules.review(modal.querySelector('[name=file]'));
 }
 function accounts() {
+  const scope = role === 'owner'
+    ? '소속과 관리자 권한을 지정할 수 있습니다. 박사과정·교수는 자료 및 인턴·석사과정 계정을 관리합니다.'
+    : '인턴과 석사과정 구성원의 등록, 소속 변경, 회수 및 복구가 가능합니다.';
   content.innerHTML = `<div class="heading between"><h2 class="title">Lab members</h2>
-    <div class="flow"><button class="action secondary" data-view="manage">자료 관리</button>
+    <div class="flow">
     <button class="action" id="invite">구성원 초대</button></div></div>
-    <p class="hint">${resourceDemo ? '소속은 열람 범위를 정합니다. 자료실 관리자는 자료와 장비를 모두 편집할 수 있습니다.' : '배드민턴 권한은 바뀌지 않습니다. 기존 연구실 계정은 초대 없이 등록할 수 있습니다.'}</p>
+    <p class="hint">${resourceDemo ? '체험 계정의 변경은 새로고침하면 초기화됩니다.' : '배드민턴 권한은 바뀌지 않습니다. 기존 연구실 계정은 초대 없이 등록할 수 있습니다.'}</p>
     <button class="link" id="register">기존 계정 등록</button>
+    <p class="hint">${scope}</p>
     <div id="rows">${users
       .map(
         (a, i) => `<article class="row account">
-    <div><h3>${esc(a.email)}</h3>${resourceDemo ? `<p class="meta">${esc(a.affiliation)}</p>` : ''}</div><span class="meta">${roleNames[a.role]}</span>
+    <div><h3>${esc(a.email)}</h3><p class="meta">${esc(a.affiliation || '소속 미지정')}</p></div><span class="meta">${roleNames[a.role]}${a.role !== 'owner' && seniorAffiliation(a.affiliation) ? ' · 자료 및 계정 관리' : ''}</span>
     <span class="meta">${!a.active ? '회수됨' : a.confirmed ? '사용 중' : '초대 중'}</span>
     <div class="tools">${a.role === 'owner' ? '' : `<button data-role="${i}">권한 설정</button><button data-revoke="${i}">${a.active ? '회수' : '복구'}</button>`}</div></article>`,
       )
@@ -929,7 +932,7 @@ function accountModal(invite) {
     `
     <p class="hint">${resourceDemo ? '예시 계정으로 체험합니다. 메일은 보내지 않습니다.' : invite ? '초대 메일을 보내고 구성원 권한을 부여합니다.' : '해당 이메일 계정의 자료실 권한을 구성원으로 설정합니다.'}</p>
     <label>이메일<input class="field" type="email" name="email" required ${resourceDemo ? `value="${invite ? 'invite' : 'new'}${users.length}@example.org" readonly` : ''}></label>
-    ${resourceDemo ? affiliationField('인턴') : ''}`,
+    ${affiliationField('인턴')}`,
     invite ? '초대' : '등록',
     (fd) =>
       invite
@@ -975,17 +978,17 @@ document.addEventListener('click', (e) => {
     );
   else if (button.id === 'retry') location.reload();
   else if (button.id === 'add') edit();
-  else if (button.id === 'invite' || button.id === 'register') accountModal(button.id === 'invite');
+  else if (accountAccess && (button.id === 'invite' || button.id === 'register')) accountModal(button.id === 'invite');
   else if (d.edit) edit(file);
   else if (d.delete)
     showModal('자료 삭제', `<p>${esc(file.title)} 자료와 파일을 삭제할까요?</p>`, '삭제', () =>
       backend.remove(file),
     );
-  else if (d.role) {
+  else if (d.role && accountAccess && users[d.role]) {
     const a = users[d.role];
     showModal(
       '권한 설정',
-      `<p>${esc(a.email)}</p>${resourceDemo ? affiliationField(a.affiliation) : ''}${select('role', '자료실 권한', ['구성원', '자료실 관리자'], roleNames[a.role])}`,
+      `<p>${esc(a.email)}</p>${affiliationField(a.affiliation || '인턴')}${role === 'owner' ? select('role', '자료실 권한', ['구성원', '자료실 관리자'], roleNames[a.role]) : ''}`,
       '적용',
       (fd) =>
         backend.setAccount(
@@ -995,7 +998,7 @@ document.addEventListener('click', (e) => {
           fd.get('affiliation'),
         ),
     );
-  } else if (d.revoke) {
+  } else if (d.revoke && accountAccess && users[d.revoke]) {
     const a = users[d.revoke];
     showModal('자료실 접근 권한 ' + button.textContent, `<p>${esc(a.email)}</p>`, button.textContent, () =>
       backend.setAccount(a.email, a.role, !a.active, a.affiliation),
