@@ -93,7 +93,6 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     spec,
     use,
     note,
-    photo: i,
     manual: i + 8,
   }));
   const readableItems = () => items.filter(backend.canRead);
@@ -118,10 +117,22 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
   const heldText = (e) => ownership[e.held ? 0 : 1];
   const eqHeld = (e) => `<span class="eq-held" data-held="${e.held}">${heldText(e)}</span>`;
   const eqLoc = (e) => (e.held ? rooms[e.r] : '—');
-  const eqPhoto = (e) => e.image || eqAssets[e.photo]?.uri;
+  const { catalog, lookup, links, officialUrl, classify, review } = documentRules;
+  const samplePhoto = (e) => {
+    const entry = lookup(e.model);
+    // The original mmWave row only identifies a family. Label its example explicitly.
+    return eqAssets[entry.family && e.id === 5 ? 4 : entry.photo];
+  };
+  const eqPhoto = (e) => e.image || samplePhoto(e)?.uri;
+  function references(e) {
+    const entry = lookup(e.model);
+    const html = links(entry, e.external);
+    if (!html) return '';
+    return `<section class="eq-references"><strong>${esc(entry.maker || '제조사')}${entry.code ? ' · ' + entry.code : ''}</strong>${html}</section>`;
+  }
   const eqImage = (e) =>
     eqPhoto(e)
-      ? `<img class="eq-img" alt="${esc(e.title)}" src="${eqPhoto(e)}">`
+      ? `<img class="eq-img" alt="${esc(e.title)}${!e.image && lookup(e.model).family ? ' · IWR6843ISK 예시' : ''}" src="${eqPhoto(e)}">`
       : '<div class="meta">사진 미등록</div>';
   const eqOwner = (e) =>
     `<button type="button" class="eq-person" data-who="${e.id}" aria-label="${esc(e.who)} 담당자 연락처" title="담당자 연락처">${esc(e.who)}</button>`;
@@ -265,7 +276,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     const files = equipmentFiles(e);
     const size = (f) => (f.blob.size < 1024 ? f.blob.size + ' B' : sizeText(f.blob.size));
     panel.hidden = false;
-    panel.innerHTML = `<div class="file-tools">
+    panel.innerHTML = `${references(e)}<div class="file-tools">
 <label><input type="checkbox" data-all>전체 선택</label><button type="button" disabled data-bundle>선택 다운로드</button>
  </div>${files
    .map(
@@ -363,7 +374,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     modal.scrollTop = 0;
   }
   function eqDetails(e) {
-    const source = eqAssets[e.photo];
+    const source = samplePhoto(e);
     const fields = [
       ['모델', e.model],
       ...(e.held ? [['위치', eqLoc(e)]] : []),
@@ -376,7 +387,8 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       esc(e.title),
       `<div class="eq-label">${eqNo(e.id)} ${eqHeld(e)}</div>
  ${eqImage(e)}
- ${source && !e.image ? `<a class="credit" data-source href="${esc(source.url)}" rel="noopener noreferrer" target="_blank">사진 출처 · ${esc(source.name)} ↗</a>` : ''}
+ ${source && !e.image ? `<a class="credit" data-source href="${esc(source.url)}" rel="noopener noreferrer" target="_blank">${lookup(e.model).family ? '제품군 예시 사진 (IWR6843ISK)' : '예시 사진'} · ${esc(source.name)} ↗</a>` : ''}
+ ${references(e)}
  <dl class="eq-info">${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || '미등록')}</dd></div>`).join('')}
  <div><dt>담당자</dt><dd>${eqOwner(e)}</dd></div></dl>
  ${manualLink(e, true)}
@@ -403,11 +415,20 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
    .sort()
    .map((name) => `<option value="${esc(name)}"></option>`)
    .join('')}</datalist>
- <div class="pair">${input('title', '장비명', true)}${input('model', '제조사 / 모델명', true)}</div>
+ <div class="pair">${input('title', '장비명', true)}
+ <label>제조사 / 모델명<input class="field" name="model" list="eq-models" required maxlength="52" autocomplete="off" placeholder="예: Keysight E5063A" value="${esc(e?.model || '')}"></label></div>
+ <datalist id="eq-models">${catalog.map(({ maker, code }) => `<option value="${maker} ${code}"></option>`).join('')}</datalist>
+ <div id="model-match" aria-live="polite"></div>
+ <details class="eq-overrides" ${e?.external || image ? 'open' : ''}>
+ <summary>사진 변경 · 공식 링크 추가</summary>
+ <label>장비 사진 (선택)<input id="eq-photo" type="file" class="field" accept="image/jpeg,image/png,image/webp"></label>
+ <button type="button" id="eq-reset-photo" hidden>직접 선택한 사진 지우기</button>
+ <label>추가 기술자료 주소 (선택)<input type="url" class="field" name="external" maxlength="500" placeholder="https://" value="${esc(e?.external || '')}"></label>
+ <p class="hint">Keysight 또는 TI 공식 HTTPS 문서 주소만 입력하세요. 검색 매개변수는 제외하세요.</p>
+ </details>
  ${levelField(e?.minimum)}
  ${choice('g', '분류', groups, e?.g)}
  <div id="eq-location-fields">${choice('r', '위치', rooms, e?.r ?? 0)}</div>
- <label>장비 사진 (선택)<input id="eq-photo" type="file" class="field" accept="image/jpeg,image/png,image/webp"></label>
  <div class="pdf-field">
  <label>장비 설명서 연결<select name="manual" class="field"><option value="-1">미등록</option>${data
    .filter((f) => f.pdf)
@@ -435,6 +456,13 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           if (!edited[key].trim()) return fail('장비명, 모델명, 담당자를 입력하세요.');
         if (!minLevels.includes(edited.minimum)) return fail('열람 등급을 선택하세요.');
         if (!rooms[edited.r]) return fail('위치를 선택하세요.');
+        edited.model = edited.model.trim();
+        if (edited.external) {
+          edited.external = officialUrl(edited.external, lookup(edited.model).maker);
+          if (!edited.external) return fail('모델 제조사와 일치하는 공식 HTTPS 문서 주소를 확인하세요.');
+        }
+        if (picker.files[0] && classify(picker.files[0].name).blocked)
+          return fail('등록이 제한된 파일입니다. 파일 선택을 해제하고 공식 링크를 이용하세요.');
         if (manualPdf) {
           edited.manual = next++;
           const t = new Date();
@@ -479,6 +507,60 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
     };
     const picker = $('#manual-file');
     const menu = $('dialog [name=manual]');
+    const model = $('dialog [name=model]');
+    const external = $('dialog [name=external]');
+    const field = $('#eq-photo');
+    const reset = $('#eq-reset-photo');
+    const checkFile = review(picker, model);
+    const match = $('#model-match');
+    function displayMatch() {
+      const entry = lookup(model.value);
+      const photo = samplePhoto({ id: e?.id, model: model.value });
+      const src = image || photo?.uri;
+      const caption = image
+        ? '직접 선택한 사진'
+        : photo
+          ? `<a class="credit" data-source target="_blank" rel="noopener noreferrer" href="${esc(photo.url)}">${entry.family ? '제품군 예시 사진 (IWR6843ISK)' : '예시 사진'} · ${esc(photo.name)} ↗</a>`
+          : '직접 사진을 추가할 수 있습니다.';
+      const choices = catalog.filter((c) => c.maker === entry.maker);
+      const heading = entry.code
+        ? entry.maker + ' ' + entry.code
+        : model.value.trim()
+          ? '정확한 모델명을 확인하세요'
+          : '모델을 입력하면 사진과 자료를 찾습니다';
+      match.innerHTML = `${src ? `<img src="${src}" alt="장비 사진 미리보기">` : ''}
+        <div><strong>${esc(heading)}</strong><small>${caption}</small>
+        ${!entry.code && choices.length ? `<div class="model-options">${choices.map(({ code }) => `<button type="button" data-model="${code}">${code}</button>`).join('')}</div>` : ''}
+        ${links(entry)}</div>`;
+      reset.hidden = !image;
+    }
+    match.onclick = (event) => {
+      const option = catalog.find((c) => c.code === event.target.dataset.model);
+      if (!option) return;
+      model.value = option.maker + ' ' + option.code;
+      model.dispatchEvent(new Event('input'));
+    };
+    let lastModel = lookup(model.value).code || model.value.trim();
+    model.oninput = () => {
+      const key = lookup(model.value).code || model.value.trim();
+      if (key !== lastModel) {
+        // Do not silently attach the previous device's manual, link or personal photo.
+        image = null;
+        field.value = external.value = picker.value = '';
+        menu.disabled = false;
+        menu.value = '-1';
+        manualPdf = null;
+        checkFile();
+        lastModel = key;
+      }
+      displayMatch();
+    };
+    reset.onclick = () => {
+      field.value = '';
+      image = null;
+      displayMatch();
+    };
+    displayMatch();
     picker.onchange = async () => {
       const candidate = picker.files[0];
       const error = $('dialog .fail');
@@ -486,7 +568,7 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
       error.textContent = '';
       manualPdf = null;
       menu.disabled = false;
-      if (!candidate) return;
+      if (!candidate || classify(candidate.name).blocked) return;
       picker.disabled = true;
       submit.disabled = true;
       checking = true;
@@ -498,10 +580,12 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
           !(await candidate.slice(-2048).text()).includes('%%EOF')
         )
           throw Error();
+        if (candidate !== picker.files[0]) return;
         manualPdf = candidate;
         menu.disabled = true;
       } catch {
         picker.value = '';
+        checkFile();
         error.textContent = '올바른 PDF 파일을 선택하세요. 최대 25 MB입니다.';
         error.scrollIntoView({ block: 'nearest' });
       } finally {
@@ -510,14 +594,13 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         checking = false;
       }
     };
-    const field = $('#eq-photo');
     field.onchange = async () => {
       const file = field.files[0];
       const error = $('dialog .fail');
       error.textContent = '';
-      image = e?.image;
       if (!file) return;
       reading = true;
+      field.disabled = true;
       try {
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5242880)
           throw Error();
@@ -530,13 +613,15 @@ function createEquipmentDemo({ photos: eqAssets, manuals: manualBytes, previews 
         const img = new Image();
         img.src = src;
         await img.decode();
-        image = src;
+        if (file === field.files[0]) image = src;
       } catch {
         field.value = '';
         error.textContent = '5 MB 이하의 JPG, PNG, WebP 사진을 선택하세요.';
         error.scrollIntoView({ block: 'nearest' });
       } finally {
         reading = false;
+        field.disabled = false;
+        displayMatch();
       }
     };
   }

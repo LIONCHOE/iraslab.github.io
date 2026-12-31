@@ -399,6 +399,8 @@ function edit(old) {
     '저장',
     async (fd) => {
       const file = fd.get('file').name ? fd.get('file') : null;
+      if (resourceDemo && file && documentRules.classify(file.name).blocked)
+        fail('등록이 제한된 파일입니다. 선택을 해제하거나 다른 파일을 선택하세요.');
       if (
         file &&
         (!extensions.includes(file.name.split('.').pop().toLowerCase()) || !file.size || file.size > maxFile)
@@ -424,6 +426,7 @@ function edit(old) {
       return backend.save(old, fields, file);
     },
   );
+  if (resourceDemo) documentRules.review(modal.querySelector('[name=file]'));
 }
 function accounts() {
   content.innerHTML = `<div class="heading between"><h2 class="title">Lab members</h2>
@@ -528,6 +531,7 @@ if (resourceDemo) {
 }
 run(async () => {
   try {
+    if (resourceDemo) await script('./document-rules.js');
     backend = await resourceBackend();
     backend.observe?.(() => {
       modal.close();

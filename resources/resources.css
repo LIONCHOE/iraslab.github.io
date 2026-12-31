@@ -754,6 +754,57 @@ dialog input[type='file'] {
   display: block;
   margin-top: 6px;
 }
+.file-review:not(:empty) {
+  padding: 12px 14px;
+  margin: 10px 0;
+  border-left: 3px solid #c59239;
+  background: #fff9ed;
+  color: #674818;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.file-review[data-blocked='true'] {
+  border-color: #ba3263;
+  color: #812447;
+  background: #fff4f7;
+}
+.file-review strong {
+  display: block;
+}
+.file-review label {
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+.file-review button, #eq-reset-photo {
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 6px 0;
+}
+.official-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 15px;
+  margin-top: 5px;
+}
+.official-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 30px;
+  color: #164e82;
+}
+.official-links a:hover {
+  color: var(--pink);
+  text-decoration: underline;
+}
+.official-links .icon {
+  height: 15px;
+  width: 15px;
+}
 button:disabled {
   opacity: 0.55;
   cursor: wait;
